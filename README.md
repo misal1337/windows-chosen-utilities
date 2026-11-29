@@ -15,6 +15,17 @@ administrator rights asks once through UAC.
 Get `Windows.Chosen.Utilities.exe` from the [latest release](https://github.com/misal1337/windows-chosen-utilities/releases/latest)
 and run it. Nothing is installed.
 
+**The only official download is the [Releases page](https://github.com/misal1337/windows-chosen-utilities/releases)
+of this repository.** Copies from anywhere else may have been changed. To check yours, open PowerShell in the
+folder with the exe and run:
+
+```powershell
+(Get-FileHash .\Windows.Chosen.Utilities.exe -Algorithm SHA256).Hash
+```
+
+The result must match the SHA-256 in that release's notes (GitHub also shows it next to the file under *Assets*).
+The in-app **Update** checks this hash by itself.
+
 ## Screenshots
 <table>
   <tr>

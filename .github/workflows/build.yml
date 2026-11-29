@@ -86,9 +86,12 @@ jobs:
         run: |
           $src = if (Test-Path 'signed/Windows Chosen Utilities.exe') { 'signed/Windows Chosen Utilities.exe' } else { 'Source/Windows Chosen Utilities.exe' }
           Copy-Item $src 'Windows.Chosen.Utilities.exe'   # GitHub can't keep spaces in release file names
+          $sha = (Get-FileHash 'Windows.Chosen.Utilities.exe' -Algorithm SHA256).Hash.ToLower()
+          "SHA-256 of Windows.Chosen.Utilities.exe: $sha"
+          "**SHA-256** of ``Windows.Chosen.Utilities.exe``: ``$sha``" | Out-File sha.md -Encoding utf8
           gh release view $env:GITHUB_REF_NAME *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:GITHUB_REF_NAME 'Windows.Chosen.Utilities.exe' --clobber
           } else {
-            gh release create $env:GITHUB_REF_NAME 'Windows.Chosen.Utilities.exe' --title "Windows Chosen Utilities $env:GITHUB_REF_NAME" --generate-notes
+            gh release create $env:GITHUB_REF_NAME 'Windows.Chosen.Utilities.exe' --title "Windows Chosen Utilities $env:GITHUB_REF_NAME" --notes-file sha.md --generate-notes
           }
