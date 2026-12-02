@@ -23,7 +23,9 @@
 #include "esdiso.c"
 #include "region.c"
 #include "tweaks.c"
+#if WCU_RUNTI
 #include "runti.c"
+#endif
 #include "usbboot.c"
 #if WCU_DOWNLOAD
 #include "download.c"
@@ -35,13 +37,21 @@
 #include "update.c"
 
 // ---------- left navigation rail ----------
-static const wchar_t* NAV_LABEL[NAV_COUNT] = { L"Disk Clean-up", L"Reg Networks", L"Run as TI", L"Manual Updates", L"Windows AIO", L"Windows Repair", L"Misc Tweaks",
+static const wchar_t* NAV_LABEL[NAV_COUNT] = { L"Disk Clean-up", L"Reg Networks",
+#if WCU_RUNTI
+    L"Run as TI",
+#endif
+    L"Manual Updates", L"Windows AIO", L"Windows Repair", L"Misc Tweaks",
 #if WCU_DOWNLOAD
     L"Download Windows",
 #endif
     L"Install Apps", L"MS Office 365", L"Remove Apps",
 };
-static const unsigned int NAV_GLYPH[NAV_COUNT] = { 0xEDA2, 0xE968, 0xE72E, 0xE90F, 0xE958, 0xE95E, 0xE713,
+static const unsigned int NAV_GLYPH[NAV_COUNT] = { 0xEDA2, 0xE968,
+#if WCU_RUNTI
+    0xE72E,
+#endif
+    0xE90F, 0xE958, 0xE95E, 0xE713,
 #if WCU_DOWNLOAD
     0xE896,
 #endif
@@ -50,7 +60,10 @@ static const unsigned int NAV_GLYPH[NAV_COUNT] = { 0xEDA2, 0xE968, 0xE72E, 0xE90
 // The order the rail shows the pages in, grouped by job: keeping Windows healthy (clean, repair, update), changing how
 // it works (tweaks, network profiles, TrustedInstaller), getting and building Windows media, then apps. NAV_LABEL and
 // NAV_GLYPH stay indexed by page; g_rcNav, g_hotNav and the rail's fades go by place in this list.
-static const int NAV_ORDER[NAV_COUNT] = { PAGE_CLEANUP, PAGE_REPAIR, PAGE_DISM, PAGE_TWEAKS, PAGE_REGNET, PAGE_RUNTI,
+static const int NAV_ORDER[NAV_COUNT] = { PAGE_CLEANUP, PAGE_REPAIR, PAGE_DISM, PAGE_TWEAKS, PAGE_REGNET,
+#if WCU_RUNTI
+    PAGE_RUNTI,
+#endif
 #if WCU_DOWNLOAD
     PAGE_DOWNLOAD,
 #endif
@@ -135,7 +148,9 @@ static void render(void) {
     g_alphaMul = (g_fadeAct == FADE_PAGE || g_fadeAct == FADE_THEME) ? g_fadeV : 1.0;
     if (g_page == PAGE_CLEANUP)     drawCleanup(contentL, contentR);
     else if (g_page == PAGE_REGNET) drawRegNet(contentL, contentR);
+#if WCU_RUNTI
     else if (g_page == PAGE_RUNTI)  drawRunTI(contentL, contentR);
+#endif
     else if (g_page == PAGE_DISM)   drawDism(contentL, contentR);
     else if (g_page == PAGE_REPAIR) drawRepair(contentL, contentR);
     else if (g_page == PAGE_TWEAKS) drawTweaks(contentL, contentR);
@@ -393,7 +408,9 @@ static void aioClick(int id, int x, int y) {
     case A_H_FILEB:  pickOpen(g_hFile, L"All files (*.*)\0*.*\0", L"Choose a file"); break;
     case A_H_GO:     actionHash(); break;
     case A_R_SFC: case A_R_SCAN: case A_R_RESTORE: case A_R_WIM: case A_R_RS: case A_R_WUC: repairAction(id); break;
+#if WCU_RUNTI
     case A_TI_BROWSE: case A_TI_RUN: tiClick(id); break;
+#endif
     case A_P_FIREFOX: appsClick(APP_FIREFOX); break;
     case A_P_IDM:     appsClick(APP_IDM); break;
     case A_P_POT:     appsClick(APP_POT); break;
@@ -497,10 +514,12 @@ static const wchar_t* jobRunningTitle(const wchar_t** body) {
         *body = L"Wait for the install on the Install Apps page to finish before closing the app.";
         return L"Still installing";
     }
+#if WCU_RUNTI
     if (g_tiRunning) {
         *body = L"Wait for the program or import on the Run as TI page to finish before closing the app.";
         return L"Still running as TrustedInstaller";
     }
+#endif
 #if WCU_DOWNLOAD
     if (g_repRunning && g_repJob == REP_UUP) {
         *body = L"Press Cancel on the Download Windows page first, or wait for the ISO to finish.";
@@ -669,9 +688,11 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_APP_UPDDONE:
         updOnDone((DWORD)w);
         return 0;
+#if WCU_RUNTI
     case WM_APP_RUNTI_DONE:
         tiOnDone((DWORD)w);
         return 0;
+#endif
     case WM_APP_APPSPROG:
         appsOnProgress((int)w, (int)l);
         return 0;
@@ -839,7 +860,8 @@ static BOOL runHelperCommand(const wchar_t* cmd, int* exitCode) {
     if (!wcsncmp(cmd, L"--office-channel=", 17)) { *exitCode = offChannelHelperMain(cmd); return TRUE; }
 
     // Run a user-chosen program or registry file as TrustedInstaller. Checked here, ahead of the flag matches
-    // below, because the command line holds a file path.
+    // below, because the command line holds a file path. Built out with the page, so the helper can't be asked either.
+#if WCU_RUNTI
     arg = wcsstr(cmd, L"--runti-reg=\"");
     if (arg) {
         wchar_t path[MAX_PATH];
@@ -854,6 +876,7 @@ static BOOL runHelperCommand(const wchar_t* cmd, int* exitCode) {
         *exitCode = (int)runTiExe(path);
         return TRUE;
     }
+#endif
 
     // ESD compressor: DISM's recovery compression needs administrator rights
     arg = wcsstr(cmd, L"--esd-src=\"");

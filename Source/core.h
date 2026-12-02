@@ -165,13 +165,27 @@ static wchar_t g_status[256];
 #ifndef WCU_DOWNLOAD
 #define WCU_DOWNLOAD 1
 #endif
-// A page's number is its place in the rail. Install Apps comes after Download Windows, or takes its place.
+// The Run as TI page (run any chosen .exe/.reg as TrustedInstaller). Off for now (user, 2026-12-02): it draws antivirus
+// attention. Set to 1 to bring it back. Misc Tweaks still uses TrustedInstaller for its own built-in .reg files.
+#ifndef WCU_RUNTI
+#define WCU_RUNTI 0
+#endif
+// A page's number is its index in NAV_LABEL/NAV_GLYPH; NAV_ORDER in app.c sets the rail order. A page that's built out
+// gets a number no page has (100+), so tests against it are simply never true.
+enum { PAGE_CLEANUP, PAGE_REGNET,
+#if WCU_RUNTI
+       PAGE_RUNTI,
+#endif
+       PAGE_DISM, PAGE_AIO, PAGE_REPAIR, PAGE_TWEAKS,
 #if WCU_DOWNLOAD
-enum { PAGE_CLEANUP = 0, PAGE_REGNET = 1, PAGE_RUNTI = 2, PAGE_DISM = 3, PAGE_AIO = 4, PAGE_REPAIR = 5, PAGE_TWEAKS = 6, PAGE_DOWNLOAD = 7, PAGE_APPS = 8, PAGE_OFFICE = 9, PAGE_REMOVE = 10 };
-#define NAV_COUNT 11
-#else
-enum { PAGE_CLEANUP = 0, PAGE_REGNET = 1, PAGE_RUNTI = 2, PAGE_DISM = 3, PAGE_AIO = 4, PAGE_REPAIR = 5, PAGE_TWEAKS = 6, PAGE_APPS = 7, PAGE_OFFICE = 8, PAGE_REMOVE = 9, PAGE_DOWNLOAD = 100 };
-#define NAV_COUNT 10
+       PAGE_DOWNLOAD,
+#endif
+       PAGE_APPS, PAGE_OFFICE, PAGE_REMOVE, NAV_COUNT };
+#if !WCU_DOWNLOAD
+enum { PAGE_DOWNLOAD = 100 };
+#endif
+#if !WCU_RUNTI
+enum { PAGE_RUNTI = 101 };
 #endif
 static int g_page = PAGE_CLEANUP;
 static int g_jobPage = -1;              // the page the running job (g_busy 2) was started on

@@ -70,6 +70,7 @@ int wmain(void) {
     filePass = filePass && dismPass;
 
     // ---- Run as TI: only .exe / .reg paths, no embedded quote; the kind is reported ----
+#if WCU_RUNTI
     {
         BOOL isReg = FALSE;
         BOOL tiPass = tiFileKind(L"C:\\tools\\app.exe", &isReg) && !isReg
@@ -81,6 +82,7 @@ int wmain(void) {
         wprintf(L"run-as-TI filter test: %s\n", tiPass ? L"PASS" : L"FAIL");
         filePass = filePass && tiPass;
     }
+#endif
 
     // ---- the newest update: builds compare by revision as numbers, and only Windows' own updates count ----
     {

@@ -37,16 +37,16 @@ The in-app **Update** checks this hash by itself.
     <td><img src="docs/screenshots/reg-networks.png" alt="Reg Networks"><br><b>Reg Networks</b></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/run-as-ti.png" alt="Run as TI"><br><b>Run as TI</b></td>
     <td><img src="docs/screenshots/download-windows.png" alt="Download Windows"><br><b>Download Windows</b></td>
-  </tr>
-  <tr>
     <td><img src="docs/screenshots/windows-aio.png" alt="Windows AIO"><br><b>Windows AIO</b></td>
-    <td><img src="docs/screenshots/install-apps.png" alt="Install Apps"><br><b>Install Apps</b></td>
   </tr>
   <tr>
+    <td><img src="docs/screenshots/install-apps.png" alt="Install Apps"><br><b>Install Apps</b></td>
     <td><img src="docs/screenshots/office.png" alt="MS Office 365"><br><b>MS Office 365</b></td>
+  </tr>
+  <tr>
     <td><img src="docs/screenshots/remove-apps.png" alt="Remove Apps"><br><b>Remove Apps</b></td>
+    <td></td>
   </tr>
 </table>
 
@@ -54,7 +54,6 @@ The in-app **Update** checks this hash by itself.
 - **Disk Clean-up**: clears temp files, the Recycle Bin, the Windows Update cache, the thumbnail cache, crash
   dumps, error reports and, if you tick them, System Restore points. It only touches a fixed list of locations.
 - **Reg Networks**: removes the generic "Network N" profiles and opens any pasted registry key in Registry Editor.
-- **Run as TI**: runs an `.exe` or imports a `.reg` as TrustedInstaller, with a clear warning about what that can break.
 - **Manual Updates**: downloads the newest `.msu` and .NET (ndp481) update for this PC's channel, and installs
   `.msu`/`.cab` files with DISM.
 - **Windows AIO**: WIM Editor, ESD to ISO (pick the editions to keep; runs abbodi1406's esd-decrypter-wimlib, fetched each time, and names the ISO like Download Windows), Folder2ISO / ISO2Folder, WinToUSB and Hash.
@@ -82,17 +81,21 @@ The in-app **Update** checks this hash by itself.
   through UAC first.
 
 ## Notes
-- The exe is not code-signed, so SmartScreen may warn you on first launch: *More info → Run anyway*.
-  On PCs with Smart App Control turned on, Windows blocks it: turn Smart App Control off in Windows Security →
-  App & browser control → Smart App Control settings. On Windows 11 build 26100.8246 / 26200.8246 or later (and
-  every 26300 build) it can be switched back on any time; on older builds only by resetting Windows.
+- From v2.0 the exe is code-signed (Certum open-source code-signing certificate). Right-click it →
+  Properties → Digital Signatures to check. A new signed release can still meet a SmartScreen or Smart App
+  Control warning for its first days, until it builds up reputation: *More info → Run anyway*, or turn Smart App
+  Control off in Windows Security → App & browser control → Smart App Control settings. On Windows 11 build
+  26100.8246 / 26200.8246 or later (and every 26300 build) it can be switched back on any time; on older builds
+  only by resetting Windows. Releases before v2.0 are unsigned.
 - Download Windows, Manual Updates and Office need the internet and rely on Microsoft's and UUP dump's servers.
 - To build from source: install [Zig](https://ziglang.org/download/) (no Visual Studio needed), then `cd Source`
   and run `.\build.ps1`.
 
 ## Release builds
-Releases are not code-signed. Since v1.6, every release exe is built by GitHub Actions from the source in this
-repository ([build workflow](.github/workflows/build.yml)).
+Since v1.6, every release exe is built by GitHub Actions from the source in this repository
+([build workflow](.github/workflows/build.yml)). Since v2.0 that exe is then signed by the maintainer
+([sign-release.ps1](Source/sign-release.ps1)), whose signing key stays in Certum's cloud and never on GitHub.
+Signing adds the signature and nothing else; the release notes give the signed file's SHA-256.
 
 ## Privacy policy
 This program will not transfer any information to other networked systems unless specifically requested by the
@@ -131,9 +134,10 @@ MIT; see [LICENSE](LICENSE). Two small parts come from other MIT-licensed projec
 ## Changelog
 Highlights only. Every release's full notes are on the [Releases page](https://github.com/misal1337/windows-chosen-utilities/releases).
 
+- **v2.0** (2 Dec 2026): the exe is code-signed, with a Certum open-source code-signing certificate. New
+  screenshots.
 - **v1.14** (28 Nov 2026): HWiNFO on Install Apps Page 2, with a settings box for its on-screen display (up to 5
-  readings, order and text size), dark mode and starting to the tray. Run as TI warns clearly before it runs
-  anything. The build box on Download Windows no longer cuts its example off. The exe now has a Windows manifest,
+  readings, order and text size), dark mode and starting to the tray. The build box on Download Windows no longer cuts its example off. The exe now has a Windows manifest,
   and downloads retry over Windows' own curl when a connection fails.
 - **v1.13** (27 Nov 2026): Install Apps gets pages: Page 2 adds AB Download Manager and ArtCraft Launcher, installed
   for your account from their GitHub releases and checked against GitHub's SHA-256. Every installed app gets a small
@@ -152,4 +156,4 @@ Highlights only. Every release's full notes are on the [Releases page](https://g
 - **v1.6** (25 Nov 2026): steadier downloads on slow connections; release builds made by GitHub Actions.
 - **v1.5** (25 Nov 2026): first public release, open source under the MIT licence.
 - **Before v1.5** (6–9 Nov 2026): the pages were built: Disk Clean-up, Windows AIO, Misc Tweaks, Download Windows,
-  Manual Updates, Run as TI, Windows Repair, Install Apps and MS Office 365, with the Windows 11 look.
+  Manual Updates, Windows Repair, Install Apps and MS Office 365, with the Windows 11 look.

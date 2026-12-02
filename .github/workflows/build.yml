@@ -1,7 +1,8 @@
 # Builds Windows Chosen Utilities from this repository's source on GitHub's own Windows runner.
 # - Every push and pull request: build, and keep the exe as a workflow artifact.
-# - A pushed tag like v1.6: also sign it through SignPath (once the SignPath settings below exist)
-#   and publish it on the Releases page.
+# - A pushed tag like v2.0: also put the exe in a DRAFT release. It's signed on the maintainer's PC
+#   (Source/sign-release.ps1: the signing key lives in Certum's SimplySign cloud, not on GitHub), which
+#   replaces the exe and its SHA-256 line, and the draft is published from there.
 name: Build
 
 on:
@@ -12,8 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # publish the release on a tag
-  actions: read     # SignPath reads this job's details and downloads the artifact
+  contents: write   # create the draft release on a tag
 
 jobs:
   build:
@@ -63,35 +63,23 @@ jobs:
           path: Source/Windows Chosen Utilities.exe
           if-no-files-found: error
 
-      # Runs only on a release tag, and only after SignPath has accepted the project and the
-      # SIGNPATH_ORGANIZATION_ID variable and SIGNPATH_API_TOKEN secret are set in the repo settings.
-      - name: Sign with SignPath
-        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != ''
-        uses: signpath/github-action-submit-signing-request@v2
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: windows-chosen-utilities
-          signing-policy-slug: release-signing
-          github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 3600   # each release is approved by hand on signpath.io
-          output-artifact-directory: signed
-
-      - name: Publish the release
+      # A draft isn't public and the in-app Update can't see it. A release that's already published is left alone,
+      # so re-running this job can never put an unsigned exe over a signed one.
+      - name: Create the draft release (unsigned, signed later on the maintainer's PC)
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $src = if (Test-Path 'signed/Windows Chosen Utilities.exe') { 'signed/Windows Chosen Utilities.exe' } else { 'Source/Windows Chosen Utilities.exe' }
-          Copy-Item $src 'Windows.Chosen.Utilities.exe'   # GitHub can't keep spaces in release file names
+          Copy-Item 'Source/Windows Chosen Utilities.exe' 'Windows.Chosen.Utilities.exe'   # GitHub can't keep spaces in release file names
           $sha = (Get-FileHash 'Windows.Chosen.Utilities.exe' -Algorithm SHA256).Hash.ToLower()
-          "SHA-256 of Windows.Chosen.Utilities.exe: $sha"
+          "SHA-256 of the unsigned Windows.Chosen.Utilities.exe: $sha"
           "**SHA-256** of ``Windows.Chosen.Utilities.exe``: ``$sha``" | Out-File sha.md -Encoding utf8
-          gh release view $env:GITHUB_REF_NAME *> $null
-          if ($LASTEXITCODE -eq 0) {
+          $draft = gh release view $env:GITHUB_REF_NAME --json isDraft --jq .isDraft 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:GITHUB_REF_NAME 'Windows.Chosen.Utilities.exe' --draft --title "Windows Chosen Utilities $env:GITHUB_REF_NAME" --notes-file sha.md --generate-notes
+          } elseif ($draft -eq 'true') {
             gh release upload $env:GITHUB_REF_NAME 'Windows.Chosen.Utilities.exe' --clobber
           } else {
-            gh release create $env:GITHUB_REF_NAME 'Windows.Chosen.Utilities.exe' --title "Windows Chosen Utilities $env:GITHUB_REF_NAME" --notes-file sha.md --generate-notes
+            "Release $env:GITHUB_REF_NAME is already published; leaving its exe alone."
           }
