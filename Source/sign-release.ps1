@@ -81,6 +81,12 @@ $notes = Join-Path $dir 'notes.md'
 Invoke-Gh release edit $Tag --repo $Repo --notes-file $notes | Out-Null
 "Release notes now carry the signed SHA-256."
 
+# A copy of what was published, in release\signed\<version>
+$keep = Join-Path (Split-Path $PSScriptRoot -Parent) "release\signed\$($Tag.TrimStart('v'))"
+New-Item -ItemType Directory -Force $keep | Out-Null
+Copy-Item $exe, $notes $keep -Force
+"Kept a copy in $keep"
+
 if ($Publish) {
     Invoke-Gh release edit $Tag --repo $Repo --draft=false | Out-Null
     "Published $Tag."

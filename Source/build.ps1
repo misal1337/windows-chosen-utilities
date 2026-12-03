@@ -12,6 +12,6 @@ $args = @('cc','app.c','app.rc','-o',$out,'-O2','-municode','-mcpu=baseline',
   '-Wl,/subsystem:windows')
 & $zig @args 2>&1 | ForEach-Object { "$_" }
 if ($LASTEXITCODE -ne 0) { throw "build failed ($LASTEXITCODE)" }
-Copy-Item $out .. -Force      # the folder above holds the copy to run
+New-Item -ItemType Directory -Force ..\release\unsigned | Out-Null; Copy-Item $out ..\release\unsigned -Force      # release\unsigned holds the copy to run
 "built: $out  $([math]::Round((Get-Item $out).Length/1KB,1)) KB"
 if ($Run) { Start-Process ".\$out" }

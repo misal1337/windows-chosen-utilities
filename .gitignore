@@ -5,3 +5,4 @@
 *.o
 *.ilk
 Source/lang_data.inc
+release/
