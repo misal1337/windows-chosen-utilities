@@ -8,7 +8,7 @@
 
 #define RES_POT_REG 30                    // app.rc embeds apps/PotPlayerMini64.reg under this id
 
-enum { APP_FIREFOX, APP_IDM, APP_POT, APP_CRD, APP_NANAZIP, APP_TAILSCALE, APP_ABDM, APP_CRAFT, APP_HWINFO, APP_COUNT };
+enum { APP_FIREFOX, APP_IDM, APP_POT, APP_CRD, APP_NANAZIP, APP_TAILSCALE, APP_ABDM, APP_CRAFT, APP_HWINFO, APP_ITERM, APP_NVCP, APP_COUNT };
 #define ABDM_REPO L"amir1376/ab-download-manager"
 #define APPS_PAGES 2                      // the page's sections (Page 1, Page 2); AppDef.page says where each app is
 enum { KIND_EXE, KIND_MSI, KIND_MSIX };
@@ -66,6 +66,12 @@ static const AppDef APPS[APP_COUNT] = {
     // download page lists first. Its settings stay in HKCU\Software\HWiNFO64 through an update.
     { L"HWiNFO", L"HWiNFO", L"HWiNFO", L"HWiNFO64.exe", TRUE, L"REALiX, s.r.o.", L"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-", NULL,
       L"HWiNFO", KIND_EXE, NULL, NULL, L"HWiNFO_setup.exe", NULL, FALSE, 1 },
+    // Page 2, from the Microsoft Store (winget, as the signed-in user), which keeps them updated
+    { L"Intelligent Terminal", L"Intelligent Terminal", NULL, NULL, FALSE, NULL, NULL, NULL, NULL, KIND_MSIX,
+      NULL, L"Microsoft.IntelligentTerminal_", NULL, L"9NMQC2SSJX24", FALSE, 1 },
+    // NVIDIA's classic control panel; after installing, its desktop context menu and tray icon are turned off (appsNvcpQuiet)
+    { L"NVIDIA Control Panel", L"NVIDIA Control Panel", NULL, NULL, FALSE, NULL, NULL, NULL, NULL, KIND_MSIX,
+      NULL, L"NVIDIACorp.NVIDIAControlPanel_", NULL, L"9NF8H0H7WMLT", FALSE, 1 },
 };
 // How each uninstaller runs silently (an .msi: msiexec /x, a packaged app: Remove-AppxPackage)
 static const wchar_t* APPS_UNINST[APP_COUNT] = { L"/S", L"-skdlgs", L"/S", NULL, NULL, NULL, L"/S", NULL,
@@ -499,7 +505,7 @@ static BOOL appsLatestVersion(int app, wchar_t* out, int cch) {
     case APP_CRD:
         ok = appsGoogleLatest(CRD_APPID, out, cch);
         break;
-    case APP_NANAZIP:                     // the Microsoft Store updates it, so no Update button
+    case APP_NANAZIP: case APP_ITERM: case APP_NVCP:    // the Microsoft Store updates them, so no Update button
         break;
     case APP_TAILSCALE:
         if (!dlHttp(L"https://pkgs.tailscale.com/stable/?mode=json", &body, NULL, &status) && status == 200)
@@ -1638,6 +1644,21 @@ static DWORD appsRunLines(const wchar_t* exe, wchar_t* cmd) {
     return waitExitCode(pi.hProcess);
 }
 
+// NVIDIA Control Panel's Desktop menu: "Add Desktop Context Menu" (ContextUIPolicy 2 on, 0 off) and "Show Notification
+// Tray Icon" (NvTray StartOnLogin 1 on, 0 off), both per user. Returns 0 once both read back as off.
+#define NVCP_POLICIES L"Software\\NVIDIA Corporation\\Global\\NvCplApi\\Policies"
+#define NVCP_TRAY     L"Software\\NVIDIA Corporation\\NvTray"
+static DWORD appsNvcpQuiet(void) {
+    DWORD zero = 0, v, cb, e;
+    if ((e = RegSetKeyValueW(HKEY_CURRENT_USER, NVCP_POLICIES, L"ContextUIPolicy", REG_DWORD, &zero, sizeof(zero)))) return e;
+    if ((e = RegSetKeyValueW(HKEY_CURRENT_USER, NVCP_TRAY, L"StartOnLogin", REG_DWORD, &zero, sizeof(zero)))) return e;
+    cb = sizeof(v);
+    if (RegGetValueW(HKEY_CURRENT_USER, NVCP_POLICIES, L"ContextUIPolicy", RRF_RT_REG_DWORD, NULL, &v, &cb) || v) return ERROR_INVALID_DATA;
+    cb = sizeof(v);
+    if (RegGetValueW(HKEY_CURRENT_USER, NVCP_TRAY, L"StartOnLogin", RRF_RT_REG_DWORD, NULL, &v, &cb) || v) return ERROR_INVALID_DATA;
+    return 0;
+}
+
 // winget gets it from the Store (--force also takes over a copy installed from elsewhere, so the Store updates it from
 // then on); without winget, the app's Store page opens. Then the same finishing steps as an install by the helper.
 static DWORD WINAPI appsStoreProc(LPVOID arg) {
@@ -1674,6 +1695,12 @@ static DWORD WINAPI appsStoreProc(LPVOID arg) {
             fin = appsSetDefaults(ISO_EXT, 1, appsIsoProgId, L"Windows Explorer", g_appsExt, 16);
         }
     }
+    if (!code && app == APP_NVCP) {
+        PostMessageW(g_hwnd, WM_APP_APPSPROG, APP_STEP_SETTINGS, 0);
+        g_appsWhat = L"turn off its desktop context menu and tray icon";
+        fin = appsNvcpQuiet();
+        if (!fin) appsSay(L"Turned off Add Desktop Context Menu and Show Notification Tray Icon.");
+    }
     g_appsCode = code;
     PostMessageW(g_hwnd, WM_APP_APPSDONE, (WPARAM)fin, 0);
     return 0;
@@ -1685,7 +1712,8 @@ static void appsStoreStart(int app) {
     swprintf(title, 80, L"Install %s?", a->name);
     swprintf(body, 400, L"This installs %s from the Microsoft Store, which keeps it updated from then on%s%s.", a->name,
              g_appsVer[app][0] ? L" (it replaces the copy installed now and keeps its settings)" : L"",
-             app == APP_NANAZIP ? L", and makes it the default for ZIP, RAR and 7Z files. ISO files stay with Windows Explorer" : L"");
+             app == APP_NANAZIP ? L", and makes it the default for ZIP, RAR and 7Z files. ISO files stay with Windows Explorer" :
+             app == APP_NVCP ? L", and turns off its desktop context menu and notification tray icon" : L"");
     if (!showDialog(g_hwnd, title, body, NULL, 0, L"Install", L"Cancel", 1)) return;    // no UAC here, so this is the one prompt
     if (!jobBegin()) return;
     g_appsUpdating = FALSE; g_appsUninstalling = FALSE;
@@ -1887,6 +1915,11 @@ static void appsOnDone(DWORD fin) {
             swprintf(g_appsMsg, 400, L"%s %s is installed from the Microsoft Store, which keeps it updated. It's now the default for ZIP, RAR and 7Z files; "
                                      L"ISO files open with Windows Explorer.",
                      a->name, g_appsVer[app]);
+        else if (app == APP_NVCP)
+            swprintf(g_appsMsg, 400, L"%s %s is installed from the Microsoft Store, which keeps it updated. Its desktop context menu "
+                                     L"and notification tray icon are off.", a->name, g_appsVer[app]);
+        else if (a->storeId)
+            swprintf(g_appsMsg, 400, L"%s %s is installed from the Microsoft Store, which keeps it updated.", a->name, g_appsVer[app]);
         else if (app == APP_CRD)
             swprintf(g_appsMsg, 400, L"%s Host %s is installed. To reach this PC, set it up at remotedesktop.google.com/access.",
                      a->name, g_appsVer[app]);
@@ -2090,7 +2123,8 @@ static void drawApps(int cL, int cR) {
     int y = top + dp(92);
     BOOL en = g_busy == 0, shield = !g_elevated;
     g_aioSmall = TRUE;                   // every button here in the smaller font, so the rows look even
-    static const int IDS[APP_COUNT] = { A_P_FIREFOX, A_P_IDM, A_P_POT, A_P_CRD, A_P_NANAZIP, A_P_TAILSCALE, A_P_ABDM, A_P_CRAFT, A_P_HWINFO };
+    static const int IDS[APP_COUNT] = { A_P_FIREFOX, A_P_IDM, A_P_POT, A_P_CRD, A_P_NANAZIP, A_P_TAILSCALE, A_P_ABDM, A_P_CRAFT, A_P_HWINFO,
+                                        A_P_ITERM, A_P_NVCP };
     for (int i = 0; i < APP_COUNT; i++) {
         if (APPS[i].page != g_appsPage) continue;
         // IDM installed: its button reinstalls with the full setup (Update uses IDM's own smaller update)
@@ -2135,9 +2169,9 @@ static void drawApps(int cL, int cR) {
              ? L"Installed silently from the publisher, signature checked, with one shortcut in Start Menu and none on the desktop. "
                L"Pot Player gets this app's settings and opens MP4, MKV, MPG, MPEG and WMV. NanaZip comes from the "
                L"Microsoft Store, which updates it, and opens ZIP, RAR and 7Z."
-             : L"AB DM and Craft Launcher come from the publisher's GitHub releases, checked against GitHub's SHA-256, for your account only; "
-               L"HWiNFO from its download mirror, signature checked. One shortcut in Start Menu, none on the desktop. "
-               L"The red \x00D7 uninstalls; HWiNFO's gear sets its on-screen display and how it starts.",
+             : L"AB DM and Craft Launcher come from GitHub releases, SHA-256 checked, for your account only; HWiNFO from its "
+               L"mirror, signature checked. Intelligent Terminal and NVIDIA Control Panel come from the Microsoft Store, which "
+               L"updates them; NVIDIA's context menu and tray icon are turned off.",
              n1, mutedRGB(), DT_LEFT | DT_WORDBREAK);
 
     wchar_t now[200] = L"";

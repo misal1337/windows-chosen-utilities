@@ -809,47 +809,6 @@ int wmain(void) {
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\WCU_RegTest");   // remove sandbox
     wprintf(L"registry test: %s\n", regPass ? L"PASS" : L"FAIL");
 
-    // ---- Terminal Settings Restore, with %LocalAppData% pointed at a throwaway folder ----
-    {
-        wchar_t sb2[MAX_PATH], saved[MAX_PATH], tp[MAX_PATH], tmpf[MAX_PATH], dir[MAX_PATH];
-        swprintf(sb2, MAX_PATH, L"%swcu_term_%lu", base, GetCurrentProcessId());
-        swprintf(dir, MAX_PATH, L"%s\\" TERMINAL_STATE_DIR, sb2);
-        swprintf(tp, MAX_PATH, L"%s\\settings.json", dir);
-        swprintf(tmpf, MAX_PATH, L"%s.wcu-tmp", tp);
-        GetEnvironmentVariableW(L"LOCALAPPDATA", saved, MAX_PATH);
-        CreateDirectoryW(sb2, NULL);
-        SetEnvironmentVariableW(L"LOCALAPPDATA", sb2);
-
-        DWORD n = 0;
-        const BYTE* data = embeddedData(RES_TERMINAL_SETTINGS, &n);
-        BOOL embedded = data && n > 0;
-        BOOL created = restoreTerminalSettings() == 0 && fileMatches(tp, data, n);   // no folders yet
-
-        mkfile(tp, n + 1000);                                                        // longer and different
-        BOOL detects = !fileMatches(tp, data, n);
-        SetFileAttributesW(tp, FILE_ATTRIBUTE_READONLY);
-        BOOL replaced = restoreTerminalSettings() == 0 && fileMatches(tp, data, n);
-        mkfile(tp, 10);                                                              // shorter
-        detects = detects && !fileMatches(tp, data, n);
-        replaced = replaced && restoreTerminalSettings() == 0 && fileMatches(tp, data, n);
-        BOOL noTemp = GetFileAttributesW(tmpf) == INVALID_FILE_ATTRIBUTES;
-
-        DeleteFileW(tp);                                                             // can't be replaced: reports an error
-        CreateDirectoryW(tp, NULL);
-        BOOL fails = restoreTerminalSettings() != 0 && GetFileAttributesW(tmpf) == INVALID_FILE_ATTRIBUTES;
-
-        SetEnvironmentVariableW(L"LOCALAPPDATA", saved);
-        wchar_t* lp2 = longPath(sb2);
-        deleteContents(lp2);
-        free(lp2);
-        RemoveDirectoryW(sb2);
-
-        BOOL ok = embedded && created && replaced && detects && noTemp && fails;
-        wprintf(L"terminal settings test: %s (embedded %d created %d replaced %d detects %d noTemp %d fails %d)\n",
-                ok ? L"PASS" : L"FAIL", embedded, created, replaced, detects, noTemp, fails);
-        filePass = filePass && ok;
-    }
-
     // ---- Enable / Disable: the jobs run what's built in, unchanged, and TrustedInstaller really is TrustedInstaller ----
     {
         static const struct { int res; const wchar_t* file; } EMB[] = {     // run from the Source folder
@@ -869,7 +828,9 @@ int wmain(void) {
             { 23, L"tweaks\\Windows_Theme_Dark.reg" },
             { 24, L"tweaks\\Windows_Theme_White.reg" },
             { 25, L"tweaks\\Annoying_Notifications_Disable.reg" },
-            { 26, L"tweaks\\Annoying_Notifications_Enable.reg" } };
+            { 26, L"tweaks\\Annoying_Notifications_Enable.reg" },
+            { 27, L"tweaks\\Prevent_delayed_start-Apps.reg" },
+            { 28, L"tweaks\\Prevent_delayed_start-Apps_Disable.reg" } };
         BOOL embOk = TRUE;
         for (size_t i = 0; i < sizeof(EMB) / sizeof(EMB[0]); i++) {
             DWORD n = 0;
@@ -880,7 +841,9 @@ int wmain(void) {
         BOOL helperOk = tweakHelperMain(L"--tweak=-1") == ERROR_INVALID_PARAMETER && tweakHelperMain(L"--tweak=17") == ERROR_INVALID_PARAMETER && tweakHelperMain(L"--tweak=16") == ERROR_INVALID_PARAMETER
                      && tweakHelperMain(L"--tweak=15") == ERROR_INVALID_PARAMETER && tweakHelperMain(L"--tweak=14") == ERROR_INVALID_PARAMETER
                      && tweakHelperMain(L"--tweak=2") == ERROR_INVALID_PARAMETER && tweakHelperMain(L"--tweak=3") == ERROR_INVALID_PARAMETER
-                     && tweakHelperMain(L"--tweak=12") == ERROR_INVALID_PARAMETER && tweakHelperMain(L"--tweak=13") == ERROR_INVALID_PARAMETER;
+                     && tweakHelperMain(L"--tweak=12") == ERROR_INVALID_PARAMETER && tweakHelperMain(L"--tweak=13") == ERROR_INVALID_PARAMETER
+                     && tweakHelperMain(L"--tweak=17") == ERROR_INVALID_PARAMETER && tweakHelperMain(L"--tweak=18") == ERROR_INVALID_PARAMETER
+                     && tweakHelperMain(L"--tweak=19") == ERROR_INVALID_PARAMETER;
         BOOL tiOk = TRUE;
         g_elevated = isElevated();
         if (g_elevated) {

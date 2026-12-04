@@ -1,11 +1,6 @@
 // Misc Tweaks page: small one-click changes.
 #include <sddl.h>
 
-#define RES_TERMINAL_SETTINGS 2           // app.rc embeds settings.json under this id
-#define TERMINAL_STATE_DIR L"Packages\\Microsoft.WindowsTerminal_8wekyb3d8bbwe\\LocalState"
-
-static wchar_t g_tweakStatus[320];
-
 static const BYTE* embeddedData(int id, DWORD* size) {
     HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));   // 10 = RT_RCDATA
     HGLOBAL g = r ? LoadResource(NULL, r) : NULL;
@@ -25,61 +20,10 @@ static BOOL fileMatches(const wchar_t* path, const BYTE* data, DWORD n) {
     return same;
 }
 
-// Writes beside the target first, so a failure can't leave a half-written settings file.
-static DWORD writeFileReplacing(const wchar_t* path, const BYTE* data, DWORD n) {
-    wchar_t tmp[MAX_PATH];
-    if (swprintf(tmp, MAX_PATH, L"%s.wcu-tmp", path) < 0) return ERROR_FILENAME_EXCED_RANGE;
-    HANDLE h = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h == INVALID_HANDLE_VALUE) return GetLastError();
-    DWORD wrote = 0, err = 0;
-    if (!WriteFile(h, data, n, &wrote, NULL) || wrote != n || !FlushFileBuffers(h)) err = GetLastError();
-    CloseHandle(h);
-    if (!err) {
-        DWORD attr = GetFileAttributesW(path);
-        if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY))
-            SetFileAttributesW(path, attr & ~FILE_ATTRIBUTE_READONLY);
-        // Terminal or an antivirus may have the file open for a moment
-        for (int tries = 0; tries < 5; tries++) {
-            if (MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 0;
-            err = GetLastError();
-            if (err != ERROR_SHARING_VIOLATION && err != ERROR_ACCESS_DENIED) break;
-            Sleep(100);
-        }
-    }
-    DeleteFileW(tmp);
-    return err ? err : ERROR_WRITE_FAULT;
-}
-
-// Returns 0 once the file on disk is confirmed identical to the embedded settings.json.
-static DWORD restoreTerminalSettings(void) {
-    DWORD n = 0;
-    const BYTE* data = embeddedData(RES_TERMINAL_SETTINGS, &n);
-    if (!data || !n) return ERROR_RESOURCE_DATA_NOT_FOUND;
-
-    wchar_t base[MAX_PATH], dir[MAX_PATH], path[MAX_PATH];
-    DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH);
-    if (!len || len >= MAX_PATH) return ERROR_ENVVAR_NOT_FOUND;
-    if (swprintf(dir, MAX_PATH, L"%s\\" TERMINAL_STATE_DIR, base) < 0 ||
-        swprintf(path, MAX_PATH, L"%s\\settings.json", dir) < 0) return ERROR_FILENAME_EXCED_RANGE;
-
-    int made = SHCreateDirectoryExW(NULL, dir, NULL);
-    if (made != ERROR_SUCCESS && made != ERROR_ALREADY_EXISTS) return (DWORD)made;
-    DWORD err = writeFileReplacing(path, data, n);
-    if (err) return err;
-    return fileMatches(path, data, n) ? 0 : ERROR_INVALID_DATA;
-}
-
-static void tweakTerminalRestore(void) {
-    DWORD err = restoreTerminalSettings();
-    if (!err) wcscpy(g_tweakStatus, L"Terminal settings restored. The file matches byte for byte.");
-    else if (err == ERROR_INVALID_DATA)
-        wcscpy(g_tweakStatus, L"The file was written, but it no longer matches. Something else changed it straight away.");
-    else swprintf(g_tweakStatus, 320, L"Couldn't restore Terminal settings (error %lu).", err);
-}
-
 // ---------- Enable / Disable: what each button does ----------
 enum { TW_EXPLORE_OFF, TW_EXPLORE_ON, TW_GALLERY_OFF, TW_GALLERY_ON, TW_VBS_OFF, TW_VBS_ON,
-       TW_RDP_OFF, TW_RDP_ON, TW_MAPDELAY_OFF, TW_MAPDELAY_ON, TW_WUDRV_OFF, TW_WUDRV_ON, TW_THEME_DARK, TW_THEME_WHITE, TW_REGION, TW_ANNOY_OFF, TW_ANNOY_ON, TW_COUNT };
+       TW_RDP_OFF, TW_RDP_ON, TW_MAPDELAY_OFF, TW_MAPDELAY_ON, TW_WUDRV_OFF, TW_WUDRV_ON, TW_THEME_DARK, TW_THEME_WHITE, TW_REGION, TW_ANNOY_OFF, TW_ANNOY_ON,
+       TW_NODELAY_ON, TW_NODELAY_OFF, TW_COUNT };
 typedef struct { int res[2]; BOOL trustedInstaller; BOOL admin; } TweakAct;    // res: app.rc ids, imported in order
 static const TweakAct TWEAK[TW_COUNT] = {
     { { 10, 0 },  TRUE,  TRUE  },
@@ -99,6 +43,8 @@ static const TweakAct TWEAK[TW_COUNT] = {
     { { 0, 0 },   FALSE, FALSE },         // no .reg files: see region.c
     { { 25, 0 },  FALSE, FALSE },
     { { 26, 0 },  FALSE, FALSE },
+    { { 27, 0 },  FALSE, FALSE },         // the user's Prevent_delayed_start-Apps.reg
+    { { 28, 0 },  FALSE, FALSE },         // back to the Windows default (the two values removed)
 };
 
 #define SPOTLIGHT_LEARN L"SOFTWARE\\Classes\\DesktopBackground\\Shell\\.SpotlightLearnMore"
@@ -112,10 +58,12 @@ static const TweakAct TWEAK[TW_COUNT] = {
 #define PERSONALIZE_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
 #define CONTENT_KEY     L"Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager"
 #define ENGAGEMENT_KEY  L"Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement"
+#define SERIALIZE_KEY   L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize"
 
 static BOOL g_twExplore, g_twGallery, g_twVbsWanted, g_twVbsHvci, g_twVbsPolicy, g_twVbsLocked;
 static BOOL g_twRdp, g_twMapDelay, g_twWuDrv, g_twWuLimited;   // g_twWuLimited: the other two driver policies are set
 static BOOL g_twAppsDark, g_twSystemDark;
+static BOOL g_twStartDelay;               // Windows holds startup apps back after sign-in (its default; missing values = on)
 static wchar_t g_twRegionNow[220];
 static int g_twAnnoyOn;                   // how many of the three are on; a missing value counts as on
 static volatile LONG g_twVbsStatus = -1;  // Win32_DeviceGuard: 0 off, 1 enabled but not running, 2 running; -1 unknown
@@ -148,6 +96,8 @@ static void tweaksReadSettings(void) {
     g_twAnnoyOn = (regDword(HKEY_CURRENT_USER, CONTENT_KEY, L"SubscribedContent-310093Enabled", 1) != 0)
                 + (regDword(HKEY_CURRENT_USER, CONTENT_KEY, L"SubscribedContent-338389Enabled", 1) != 0)
                 + (regDword(HKEY_CURRENT_USER, ENGAGEMENT_KEY, L"ScoobeSystemSettingEnabled", 1) != 0);
+    g_twStartDelay = regDword(HKEY_CURRENT_USER, SERIALIZE_KEY, L"StartupDelayInMSec", 1) != 0
+                  || regDword(HKEY_CURRENT_USER, SERIALIZE_KEY, L"WaitForIdleState", 1) != 0;
 }
 
 // What is running now, as opposed to what's set for the next start. WMI can take a moment, so it has its own thread.
@@ -204,6 +154,8 @@ static BOOL tweakIsApplied(int act) {
     case TW_THEME_WHITE: return !g_twAppsDark && !g_twSystemDark;
     case TW_ANNOY_OFF:   return g_twAnnoyOn == 0;
     case TW_ANNOY_ON:    return g_twAnnoyOn == 3;
+    case TW_NODELAY_ON:  return !g_twStartDelay;
+    case TW_NODELAY_OFF: return g_twStartDelay;
     }
     return FALSE;
 }
@@ -366,6 +318,8 @@ static void tweakOnDone(DWORD code) {
             NULL,
             L"Annoying Notifications disabled. Reopen Settings to see the change.",
             L"Annoying Notifications enabled. Reopen Settings to see the change.",
+            L"Prevent Delayed Start enabled. From the next sign-in, startup apps start right away.",
+            L"Prevent Delayed Start disabled. From the next sign-in, Windows holds startup apps back a little, as by default.",
         };
         wcscpy(g_twResult, DONE[act]);
         if (act <= TW_GALLERY_ON) SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
@@ -449,6 +403,7 @@ static void regionClick(void) {
 static void tweakButtonClicked(int id) {
     if (id == A_T_REGION) { regionClick(); return; }
     if (id == A_T_ANNOY) { tweakClick(g_twAnnoyOn ? TW_ANNOY_OFF : TW_ANNOY_ON); return; }
+    if (id == A_T_STARTDELAY) { tweakClick(g_twStartDelay ? TW_NODELAY_ON : TW_NODELAY_OFF); return; }
     if (id == A_T_EXPLORE) tweakClick(g_twExplore ? TW_EXPLORE_OFF : TW_EXPLORE_ON);
     else if (id == A_T_GALLERY) tweakClick(g_twGallery ? TW_GALLERY_OFF : TW_GALLERY_ON);
     else if (id == A_T_VBS) tweakClick(g_twVbsWanted ? TW_VBS_OFF : TW_VBS_ON);
@@ -505,23 +460,12 @@ static void tweakRow(int id, int x1, int x2, int y, const wchar_t* label, int do
 }
 
 static void drawTweaks(int cL, int cR) {
-    int pad = dp(16), top = pad, cardH = dp(176);
+    int pad = dp(16), top = pad;
     Col sf = surfaceCol();
-    fillRoundRect(cL, top, cR, top + cardH, dp(8), sf.r, sf.g, sf.b, sf.a);
+    fillRoundRect(cL, top, cR, g_bh - pad, dp(8), sf.r, sf.g, sf.b, sf.a);   // ends level with the rail
     drawPageHeader(0xE713, cL, cR, top, L"Misc Tweaks", L"Small one-click changes.");
 
-    int x1 = cL + dp(20), x2 = cR - dp(20), y = top + dp(92), bh = dp(36);
-    aioButton(A_T_TERMINAL, x1, y, x1 + dp(240), y + bh, L"Terminal Settings Restore", TRUE, TRUE, FALSE);
-    y += bh + dp(10);
-    RECT note = { x1, y, x2, y + dp(36) };
-    if (g_tweakStatus[0]) drawText(g_fSmall, g_tweakStatus, note, textRGB(), DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
-    else drawText(g_fSmall, L"Replaces Windows Terminal's settings.json with the copy built into this app. "
-                            L"It acts straight away, and the current file isn't kept.",
-                  note, mutedRGB(), DT_LEFT | DT_WORDBREAK);
-
-    int ct = top + cardH + dp(12);
-    fillRoundRect(cL, ct, cR, g_bh - pad, dp(8), sf.r, sf.g, sf.b, sf.a);   // ends level with the rail
-    y = ct + dp(14);
+    int x1 = cL + dp(20), x2 = cR - dp(20), y = top + dp(88);
     RECT head = { x1, y, x2, y + dp(24) };
     drawText(g_fBodyBold, L"Enable / Disable", head, textRGB(), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     y += dp(28);
@@ -539,6 +483,10 @@ static void drawTweaks(int cL, int cR) {
     y += dp(36);
     tweakRow(A_T_MAPDELAY, x1, x2, y, L"Map Network Drives Delay", g_twMapDelay,
              g_twMapDelay ? L"Enabled: Drives Connect when First Opened" : L"Disabled: Drives Reconnect at Sign-in", shield);
+    y += dp(36);
+    // named after the tweak: green = applied, red = how Windows ships (startup apps held back after sign-in)
+    tweakRow(A_T_STARTDELAY, x1, x2, y, L"Prevent Delayed Start", !g_twStartDelay,
+             g_twStartDelay ? L"Disabled: Windows Default, Apps Start after a Pause" : L"Enabled: Startup Apps Start Right Away", FALSE);
     y += dp(36);
     tweakRow(A_T_WUDRV, x1, x2, y, L"WU Driver Update", g_twWuDrv,
              !g_twWuDrv ? L"Disabled: No Drivers from Windows Update"

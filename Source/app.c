@@ -361,7 +361,6 @@ static void aioClick(int id, int x, int y) {
 #if WCU_DOWNLOAD
     if (id >= A_D_X64 && id <= A_D_WORKDEF) { dlClick(id); return; }
 #endif
-    if (id == A_T_TERMINAL) { tweakTerminalRestore(); InvalidateRect(g_hwnd, NULL, FALSE); return; }
     if (id == A_R_TOGGLE) { g_repShow = !g_repShow; InvalidateRect(g_hwnd, NULL, FALSE); return; }
     if (id >= A_H_C0 && id <= A_H_C3) { copyText(g_hashOut[id - A_H_C0]); return; }
     if (id == A_STOP) { if (g_aioRunning && g_aioCanStop) InterlockedExchange(&g_aioStop, 1); return; }
@@ -420,17 +419,19 @@ static void aioClick(int id, int x, int y) {
     case A_P_ABDM:    appsClick(APP_ABDM); break;
     case A_P_CRAFT:   appsClick(APP_CRAFT); break;
     case A_P_HWINFO:  appsClick(APP_HWINFO); break;
+    case A_P_ITERM:   appsClick(APP_ITERM); break;
+    case A_P_NVCP:    appsClick(APP_NVCP); break;
     case A_P_HWSET:   appsHwinfoSettingsClick(); break;
     case A_P_PAGE0: case A_P_PAGE1: appsPageClick(id - A_P_PAGE0); break;
     case A_P_NVIDIA:  gpuClick(GPU_NV); break;
     case A_P_AMD:     gpuClick(GPU_AMD); break;
     case A_P_UPD0: case A_P_UPD0 + 1: case A_P_UPD0 + 2: case A_P_UPD0 + 3: case A_P_UPD0 + 4: case A_P_UPD0 + 5: case A_P_UPD0 + 6: case A_P_UPD0 + 7:
-    case A_P_UPD0 + 8: case A_P_UPD0 + 9:
+    case A_P_UPD0 + 8: case A_P_UPD0 + 9: case A_P_UPD0 + 10: case A_P_UPD0 + 11:
         appsUpdateClick(id - A_P_UPD0); break;
     case A_P_DEL0: case A_P_DEL0 + 1: case A_P_DEL0 + 2: case A_P_DEL0 + 3: case A_P_DEL0 + 4:
-    case A_P_DEL0 + 5: case A_P_DEL0 + 6: case A_P_DEL0 + 7: case A_P_DEL0 + 8: case A_P_DEL0 + 9:
+    case A_P_DEL0 + 5: case A_P_DEL0 + 6: case A_P_DEL0 + 7: case A_P_DEL0 + 8: case A_P_DEL0 + 9: case A_P_DEL0 + 10: case A_P_DEL0 + 11:
         appsUninstallClick(id - A_P_DEL0); break;
-    case A_T_EXPLORE: case A_T_GALLERY: case A_T_VBS: case A_T_RDP: case A_T_MAPDELAY: case A_T_WUDRV: case A_T_THEME: case A_T_REGION: case A_T_ANNOY:
+    case A_T_EXPLORE: case A_T_GALLERY: case A_T_VBS: case A_T_RDP: case A_T_MAPDELAY: case A_T_STARTDELAY: case A_T_WUDRV: case A_T_THEME: case A_T_REGION: case A_T_ANNOY:
         tweakButtonClicked(id); break;
     }
     InvalidateRect(g_hwnd, NULL, FALSE);

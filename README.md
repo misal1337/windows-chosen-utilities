@@ -1,4 +1,4 @@
-# Windows Chosen Utilities v2.0
+# Windows Chosen Utilities v2.1
 
 [![Download](https://img.shields.io/badge/Download-exe-0078D4?style=for-the-badge)](https://github.com/misal1337/windows-chosen-utilities/releases/latest)
 [![Latest release](https://img.shields.io/github/v/release/misal1337/windows-chosen-utilities?style=for-the-badge&label=version)](https://github.com/misal1337/windows-chosen-utilities/releases)
@@ -59,13 +59,15 @@ The in-app **Update** checks this hash by itself.
 - **Windows AIO**: WIM Editor, ESD to ISO (pick the editions to keep; runs abbodi1406's esd-decrypter-wimlib, fetched each time, and names the ISO like Download Windows), Folder2ISO / ISO2Folder, WinToUSB and Hash.
 - **Windows Repair**: SFC, DISM Scan/Restore Health (also from a WIM), Windows Update Cleanup and Reserved Storage,
   with live output.
-- **Misc Tweaks**: Terminal settings restore, plus Enable/Disable switches for Explore Background, Gallery, VBS,
-  RDP blank password, map drives delay, WU drivers, notifications, Windows theme, and Timezone and Region.
+- **Misc Tweaks**: Enable/Disable switches for Explore Background, Gallery, VBS, RDP blank password, map drives
+  delay, prevent delayed start of startup apps, WU drivers, notifications, Windows theme, and Timezone and Region.
 - **Download Windows**: builds a bootable x64 or Arm64 ISO from Microsoft's files via UUP dump, with the
   editions, language and preinstalled apps you choose, in Documents or a work folder you pick.
 - **Install Apps**: silent installs and updates of Firefox, IDM, PotPlayer, Chrome Remote Desktop, NanaZip and
   Tailscale on Page 1, and AB Download Manager and ArtCraft Launcher (from their GitHub releases, SHA-256 checked)
-  and HWiNFO on Page 2 (its gear sets HWiNFO's on-screen display, dark mode and tray start), with signature checks and tidy Start menu shortcuts. The red × on a row uninstalls that app silently
+  and HWiNFO on Page 2 (its gear sets HWiNFO's on-screen display, dark mode and tray start), plus Intelligent Terminal
+  and NVIDIA Control Panel from the Microsoft Store (with NVIDIA's desktop context menu and tray icon turned off),
+  with signature checks and tidy Start menu shortcuts. The red × on a row uninstalls that app silently
   with its own uninstaller. **Download NVIDIA driver** and **Download AMD
   driver** find the newest driver for the graphics in this PC (desktop or laptop) and save it where you choose,
   without installing it: NVIDIA's Game Ready Driver, or a newer hotfix when there is one; AMD's Recommended driver,
@@ -110,15 +112,14 @@ own privacy policies apply:
 - **MS Office 365:** Microsoft's Office CDN. Opening this page checks it for the newest builds.
 - **Install Apps:** the publishers' download servers (Mozilla, Internet Download Manager, PotPlayer/Kakao, Google,
   Tailscale, the sac.sk mirror for HWiNFO), GitHub for AB Download Manager and ArtCraft Launcher, and the Microsoft
-  Store for NanaZip.
+  Store for NanaZip, Intelligent Terminal and NVIDIA Control Panel.
   Opening this page checks those servers for the newest versions.
   The driver buttons ask NVIDIA's driver lookup and download server, or amd.com, only when pressed; the graphics
   card's model name is part of that question.
 
 ## What it changes on your PC
 Each page says what its buttons do before you press them, and changes that need administrator rights ask through
-UAC first. The Misc Tweaks Enable/Disable switches work both ways, so those changes can be undone (Terminal
-Settings Restore replaces Windows Terminal's settings and doesn't keep the old file). Apps installed by Install Apps
+UAC first. The Misc Tweaks Enable/Disable switches work both ways, so those changes can be undone. Apps installed by Install Apps
 uninstall normally from Windows Settings, and Remove Apps can reinstall what it removed.
 
 ## How it's made
@@ -134,6 +135,8 @@ MIT; see [LICENSE](LICENSE). Two small parts come from other MIT-licensed projec
 ## Changelog
 Highlights only. Every release's full notes are on the [Releases page](https://github.com/misal1337/windows-chosen-utilities/releases).
 
+- **v2.1**: Intelligent Terminal and NVIDIA Control Panel on Install Apps Page 2. Prevent Delayed Start on Misc
+  Tweaks. Terminal Settings Restore removed.
 - **v2.0** (2 Dec 2026): the exe is code-signed, with a Certum open-source code-signing certificate. New
   screenshots.
 - **v1.14** (28 Nov 2026): HWiNFO on Install Apps Page 2, with a settings box for its on-screen display (up to 5
