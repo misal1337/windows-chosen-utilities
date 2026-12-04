@@ -1,7 +1,7 @@
 // ---------- HWiNFO: the gear on its row ----------
 // A small box with HWiNFO's startup choice (sensors only, minimized to the notification area) and its own on-screen
 // display (OSD, not the RTSS one): six readings to tick, at most 5 (the free HWiNFO's limit), in an order the arrows
-// change, plus a reset of the sensor settings to what a fresh install has.
+// change, plus a factory reset (all of HWiNFO's settings back to what a fresh install has).
 //
 // Where HWiNFO keeps them (found on HWiNFO 8.60):
 //  - startup: HWiNFO64.INI beside HWiNFO64.EXE (Program Files, so administrator rights), [Settings] SensorsOnly,
@@ -268,11 +268,21 @@ static int hwOsdHelper(const wchar_t* cmd) {
     appsSay(L"Closing HWiNFO while its settings are written…");
     hwKillAll();
     HKEY s;
+    int rc = 0;
     if (reset) {
-        LSTATUS e = RegDeleteTreeW(HKEY_CURRENT_USER, HW_SENS);
-        RegDeleteKeyW(HKEY_CURRENT_USER, HW_SENS);
-        appsSay(e == ERROR_SUCCESS || e == ERROR_FILE_NOT_FOUND ? L"Sensor settings reset: HKCU\\Software\\HWiNFO64\\Sensors removed, as on a fresh install."
-                                                               : L"Couldn't reset the sensor settings (error %ld).", (long)e);
+        // Factory settings: everything HWiNFO keeps for this account (HKCU\Software\HWiNFO64: sensor window, OSD,
+        // summary, window places, font) and an INI with only what a fresh install from this app has
+        LSTATUS e = RegDeleteTreeW(HKEY_CURRENT_USER, HW_KEY);
+        if (e == ERROR_SUCCESS) e = RegDeleteKeyW(HKEY_CURRENT_USER, HW_KEY);
+        if (e == ERROR_SUCCESS || e == ERROR_FILE_NOT_FOUND) appsSay(L"Removed HKCU\\Software\\HWiNFO64 (sensors, on-screen display, window layout).");
+        else { appsSay(L"Couldn't remove HKCU\\Software\\HWiNFO64 (error %ld).", (long)e); rc = (int)e; }
+        if (!DeleteFileW(ini) && GetLastError() != ERROR_FILE_NOT_FOUND) {
+            appsSay(L"Couldn't replace HWiNFO64.INI (error %lu).", GetLastError()); rc = (int)GetLastError();
+        } else {
+            hwIniBase(ini);
+            appsSay(L"HWiNFO64.INI back to a fresh install's: only shared memory on and no beta versions, which this app sets when it installs HWiNFO.");
+        }
+        if (!rc) appsSay(L"HWiNFO is back to its factory settings.");
     } else if (!RegCreateKeyExW(HKEY_CURRENT_USER, HW_SENS, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &s, NULL)) {
         // every reading shown on the OSD now is taken off it, so the box's choice is the whole OSD
         wchar_t name[64], rd[64];
@@ -308,8 +318,13 @@ static int hwOsdHelper(const wchar_t* cmd) {
         RegCloseKey(s);
         appsSay(np ? L"OSD set: %d readings." : L"OSD turned off: nothing ticked.", np);
     }
-    if (wasRunning) { appsSay(hwStart() ? L"HWiNFO started again." : L"Couldn't start HWiNFO again; start it from Start."); }
-    return 0;
+    // HWiNFO reads these settings only when it starts, and its OSD shows only while it runs: after Apply it's always
+    // started (it was closed above, or was never open), so the result shows at once. A reset only reopens it if it was.
+    if (!reset || wasRunning) {
+        if (hwStart()) appsSay(wasRunning ? L"HWiNFO started again with the new settings." : L"HWiNFO started with the new settings.");
+        else appsSay(L"Couldn't start HWiNFO; start it from Start.");
+    }
+    return rc;
 }
 
 // ---------- the window's side ----------
@@ -334,19 +349,23 @@ static BOOL hwOsdOnDone(void) {
 }
 
 static void hwRunHelper(const wchar_t* args, const wchar_t* head) {
+    // the job and the log are opened first, so the helper's first lines aren't dropped and nothing else starts meanwhile
+    if (!jobBegin()) return;
+    if (g_appsLogN) appsLogAdd(L"", FALSE);
+    appsLogAdd(head, FALSE);
+    g_hwOsdJob = TRUE;
+    InterlockedExchange(&g_logOpen, 1);
     HANDLE helper = NULL; BOOL cancelled = FALSE;
     if (g_elevated) helper = startHelperDirect(args);
     else if (!startElevatedHelper(args, &helper, &cancelled)) helper = NULL;
-    if (g_appsLogN) appsLogAdd(L"", FALSE);
-    appsLogAdd(head, FALSE);
     if (!helper) {
         appsLogAdd(cancelled ? L"Cancelled. Nothing was changed." : L"Couldn't start the administrator helper. Nothing was changed.", FALSE);
+        g_hwOsdJob = FALSE;
+        InterlockedExchange(&g_logOpen, 0);
+        InterlockedExchange(&g_busy, 0);
         InvalidateRect(g_hwnd, NULL, FALSE);
         return;
     }
-    if (!jobBegin()) { WaitForSingleObject(helper, INFINITE); CloseHandle(helper); return; }
-    g_hwOsdJob = TRUE;
-    InterlockedExchange(&g_logOpen, 1);
     startWorker(hwOsdProc, helper);
     InvalidateRect(g_hwnd, NULL, FALSE);
 }
@@ -378,17 +397,18 @@ static void appsHwinfoSettingsClick(void) {
     x.maxChecks = HW_OSD_MAX; x.reorder = TRUE; x.order = order;
     x.toggleText = L"Hide sensors and open only to the notification area"; x.toggle = &tray;
     x.toggleText2 = L"Dark mode (grey); unticked: light mode (white)"; x.toggle2 = &dark;
-    x.resetText = L"Reset sensors";
+    x.resetText = L"Factory reset";
     x.sizes = sizes; x.sizeMin = HW_SIZE_MIN; x.sizeMax = HW_SIZE_MAX;
     int r = showDialogEx(g_hwnd, L"HWiNFO settings",
                          L"On-screen display (HWiNFO's own, not RTSS): tick up to 5, the free version's limit; - and + set a reading's text size, "
-                         L"the arrows its place. HWiNFO is closed while this is saved and started again if it was running.",
+                         L"the arrows its place. HWiNFO is closed while this is saved, then started so the display shows.",
                          NULL, 0, L"Apply", L"Cancel", 0, &x);
     if (r == 2) {
-        if (askInApp() && !showDialog(g_hwnd, L"Reset HWiNFO's sensors?",
-                L"This removes all of HWiNFO's sensor settings (HKEY_CURRENT_USER\\Software\\HWiNFO64\\Sensors): the sensor window's "
-                L"layout and the on-screen display, as on a fresh install.", NULL, 0, L"Reset", L"Cancel", 1)) return;
-        hwRunHelper(L"--hwinfo-osd=reset", L"> Reset HWiNFO's sensor settings");
+        if (askInApp() && !showDialog(g_hwnd, L"Reset HWiNFO to factory settings?",
+                L"This removes all of HWiNFO's settings for your account (HKEY_CURRENT_USER\\Software\\HWiNFO64: sensors, on-screen "
+                L"display, window layout) and puts HWiNFO64.INI back as a fresh install has it, as if HWiNFO were new.",
+                NULL, 0, L"Reset", L"Cancel", 1)) return;
+        hwRunHelper(L"--hwinfo-osd=reset", L"> Reset HWiNFO to factory settings");
         return;
     }
     if (r != 1) return;
