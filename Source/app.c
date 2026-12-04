@@ -845,6 +845,8 @@ static BOOL runHelperCommand(const wchar_t* cmd, int* exitCode) {
     if (!wcsncmp(cmd, L"--apps-install=", 15)) { *exitCode = appsHelperMain(cmd); return TRUE; }
     if (!wcsncmp(cmd, L"--apps-links=", 13)) { *exitCode = appsLinksHelper(cmd); return TRUE; }
     if (!wcsncmp(cmd, L"--hwinfo-osd=", 13)) { *exitCode = hwOsdHelper(cmd); return TRUE; }
+    // started inside NanaZip's package by the Install Apps page, to write NanaZip's options into its private registry
+    if (!wcsncmp(cmd, L"--nanazip-options", 17)) { *exitCode = appsNanaZipOptionsHelper(); return TRUE; }
 
     // Install one update and return DISM's exit code. This is checked ahead of the flags below because
     // the command line holds a file path, which must not be mistaken for them.

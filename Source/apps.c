@@ -1644,6 +1644,65 @@ static DWORD appsRunLines(const wchar_t* exe, wchar_t* cmd) {
     return waitExitCode(pi.hProcess);
 }
 
+// ---------- NanaZip's options ----------
+// A packaged app keeps HKCU in its own private hive, so its settings can only be written from a process running
+// inside its package. Windows' desktop app activator starts one: this exe again, with --nanazip-options, which has no
+// console window. NONPACKAGED_EXE runs a program from outside the package in its context, PROCESS_TREE keeps it there.
+// The interface is undocumented (it's what PowerShell's Invoke-CommandInDesktopPackage uses) and its IID changed
+// between Windows 10 and 11, so both are tried.
+#define NANAZIP_AUMID   L"40174MouriNaruto.NanaZip_gnj4mf6z9tkrc!NanaZip.Modern"
+#define NANAZIP_OPTIONS L"Software\\NanaZip\\Options"
+#define NANAZIP_MENU    0x1327            // the user's context menu items (Open, Extract files…, Extract Here, Extract to
+                                          // <Folder>, Add to archive…, Add to .7z, Add to .zip), as NanaZip saves them
+typedef struct DaxActivator DaxActivator;
+typedef struct {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(DaxActivator*, REFIID, void**);
+    ULONG   (STDMETHODCALLTYPE *AddRef)(DaxActivator*);
+    ULONG   (STDMETHODCALLTYPE *Release)(DaxActivator*);
+    HRESULT (STDMETHODCALLTYPE *Activate)(DaxActivator*, LPCWSTR, LPCWSTR, LPCWSTR, HANDLE*);
+    HRESULT (STDMETHODCALLTYPE *ActivateWithOptions)(DaxActivator*, LPCWSTR, LPCWSTR, LPCWSTR, ULONG, ULONG, HANDLE*);
+} DaxActivatorVtbl;
+struct DaxActivator { const DaxActivatorVtbl* lpVtbl; };
+
+// Runs this exe with args inside the package of aumid and returns its exit code, or a Windows error.
+static DWORD appsRunInPackage(const wchar_t* aumid, const wchar_t* args) {
+    static const CLSID CLSID_DAX = { 0x168EB462, 0x775F, 0x42AE, { 0x91, 0x11, 0xD7, 0x14, 0xB2, 0x30, 0x6C, 0x2E } };
+    static const IID IIDS[] = {
+        { 0xF158268A, 0xD5A5, 0x45CE, { 0x99, 0xCF, 0x00, 0xD6, 0xC3, 0xF3, 0xFC, 0x0A } },     // Windows 11
+        { 0x72E3A5B0, 0x8FEA, 0x485C, { 0x9F, 0x8B, 0x82, 0x2B, 0x16, 0xDB, 0xA1, 0x7F } } };  // Windows 10 1809+
+    HRESULT co = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    DaxActivator* a = NULL;
+    HRESULT hr = E_NOINTERFACE;
+    for (int i = 0; i < 2 && !a; i++) hr = CoCreateInstance(&CLSID_DAX, NULL, CLSCTX_LOCAL_SERVER, &IIDS[i], (void**)&a);
+    DWORD result;
+    if (!a) result = (DWORD)hr;
+    else {
+        wchar_t exe[MAX_PATH];
+        GetModuleFileNameW(NULL, exe, MAX_PATH);
+        HANDLE p = NULL;                  // args only: the activator puts the exe in front of them itself
+        hr = a->lpVtbl->ActivateWithOptions(a, aumid, exe, args, 0x2 | 0x4 | 0x8, 0, &p);   // NONPACKAGED_EXE | PROCESS_TREE | NO_ERROR_UI
+        if (FAILED(hr) || !p) result = FAILED(hr) ? (DWORD)hr : ERROR_INVALID_HANDLE;
+        else if (WaitForSingleObject(p, 30000) != WAIT_OBJECT_0) { result = WAIT_TIMEOUT; CloseHandle(p); }
+        else result = waitExitCode(p);
+        a->lpVtbl->Release(a);
+    }
+    if (SUCCEEDED(co)) CoUninitialize();
+    return result;
+}
+
+// --nanazip-options, inside NanaZip's package: writes the options and reads them back. Propagate Zone.Id (Yes) and
+// Extract on open (off) are NanaZip's defaults, so they get no values.
+static int appsNanaZipOptionsHelper(void) {
+    DWORD menu = NANAZIP_MENU, one = 1, v, cb, e;
+    if ((e = RegSetKeyValueW(HKEY_CURRENT_USER, NANAZIP_OPTIONS, L"ContextMenu", REG_DWORD, &menu, sizeof(menu)))) return (int)e;
+    if ((e = RegSetKeyValueW(HKEY_CURRENT_USER, NANAZIP_OPTIONS, L"ElimDupExtract", REG_DWORD, &one, sizeof(one)))) return (int)e;
+    cb = sizeof(v);
+    if (RegGetValueW(HKEY_CURRENT_USER, NANAZIP_OPTIONS, L"ContextMenu", RRF_RT_REG_DWORD, NULL, &v, &cb) || v != NANAZIP_MENU) return ERROR_INVALID_DATA;
+    cb = sizeof(v);
+    if (RegGetValueW(HKEY_CURRENT_USER, NANAZIP_OPTIONS, L"ElimDupExtract", RRF_RT_REG_DWORD, NULL, &v, &cb) || v != 1) return ERROR_INVALID_DATA;
+    return 0;
+}
+
 // NVIDIA Control Panel's Desktop menu: "Add Desktop Context Menu" (ContextUIPolicy 2 on, 0 off) and "Show Notification
 // Tray Icon" (NvTray StartOnLogin 1 on, 0 off), both per user. Returns 0 once both read back as off.
 #define NVCP_POLICIES L"Software\\NVIDIA Corporation\\Global\\NvCplApi\\Policies"
@@ -1694,6 +1753,13 @@ static DWORD WINAPI appsStoreProc(LPVOID arg) {
             g_appsWhat = L"keep ISO files with Windows Explorer";
             fin = appsSetDefaults(ISO_EXT, 1, appsIsoProgId, L"Windows Explorer", g_appsExt, 16);
         }
+        if (!fin) {
+            g_appsWhat = L"apply its options";
+            appsSay(L"Applying NanaZip's options (context menu items, eliminate duplication of root folder)…");
+            fin = appsRunInPackage(NANAZIP_AUMID, L"--nanazip-options");
+            if (fin) appsSay(L"NanaZip's options didn't apply (code 0x%08lX).", fin);
+            else appsSay(L"NanaZip's options applied.");
+        }
     }
     if (!code && app == APP_NVCP) {
         PostMessageW(g_hwnd, WM_APP_APPSPROG, APP_STEP_SETTINGS, 0);
@@ -1712,7 +1778,7 @@ static void appsStoreStart(int app) {
     swprintf(title, 80, L"Install %s?", a->name);
     swprintf(body, 400, L"This installs %s from the Microsoft Store, which keeps it updated from then on%s%s.", a->name,
              g_appsVer[app][0] ? L" (it replaces the copy installed now and keeps its settings)" : L"",
-             app == APP_NANAZIP ? L", and makes it the default for ZIP, RAR and 7Z files. ISO files stay with Windows Explorer" :
+             app == APP_NANAZIP ? L", makes it the default for ZIP, RAR and 7Z files (ISO files stay with Windows Explorer) and sets its context menu options" :
              app == APP_NVCP ? L", and turns off its desktop context menu and notification tray icon" : L"");
     if (!showDialog(g_hwnd, title, body, NULL, 0, L"Install", L"Cancel", 1)) return;    // no UAC here, so this is the one prompt
     if (!jobBegin()) return;
@@ -1912,7 +1978,7 @@ static void appsOnDone(DWORD fin) {
             swprintf(g_appsMsg, 400, L"%s %s is installed, with its settings applied. It's now the default for MP4, MKV, MPG, MPEG and WMV files.",
                      a->name, g_appsVer[app]);
         else if (app == APP_NANAZIP)
-            swprintf(g_appsMsg, 400, L"%s %s is installed from the Microsoft Store, which keeps it updated. It's now the default for ZIP, RAR and 7Z files; "
+            swprintf(g_appsMsg, 400, L"%s %s is installed from the Microsoft Store, which keeps it updated. It's now the default for ZIP, RAR and 7Z files, with its options set; "
                                      L"ISO files open with Windows Explorer.",
                      a->name, g_appsVer[app]);
         else if (app == APP_NVCP)
