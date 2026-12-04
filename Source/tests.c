@@ -994,14 +994,44 @@ int wmain(void) {
         filePass = filePass && ok;
     }
 
-    // AB Download Manager, Craft Launcher: the newest GitHub release gives that repo's own Windows setup, with a SHA-256
-    for (int app = APP_ABDM; app <= APP_CRAFT; app++) {
+    // AB Download Manager, Craft Launcher, Notepad++: the newest GitHub release gives that repo's own Windows setup, with a SHA-256
+    static const int GH_APPS[] = { APP_ABDM, APP_CRAFT, APP_NPP };
+    for (int gi = 0; gi < 3; gi++) {
+        int app = GH_APPS[gi];
         wchar_t url[600], ver[64], want[200]; DWORD e = 0;
         swprintf(want, 200, L"https://github.com/%s/releases/download/", APPS[app].ghRepo);
         BOOL ok = appsResolveUrl(app, url, 600, &e) && dlHex64(g_appsSha) && iswdigit(g_appsOffered[0]) &&
                   appsLatestVersion(app, ver, 64) && !wcscmp(ver, g_appsOffered) && !wcsncmp(url, want, wcslen(want));
         wprintf(L"github release test %s: %s (%s %s %s)\n", APPS[app].name, ok ? L"PASS" : L"FAIL", g_appsOffered, url, g_appsSha);
         filePass = filePass && ok;
+    }
+
+    // Steam: Valve's setup downloads and is signed "Valve Corp."; the folder rule; Steam found from Valve's own key
+    {
+        wchar_t url[600], tmp[MAX_PATH]; DWORD e = 0, status = 0;
+        BOOL ok = appsResolveUrl(APP_STEAM, url, 600, &e);
+        if (ok) {
+            GetTempPathW(MAX_PATH, tmp);
+            wcscat(tmp, L"wcu_steam_test.exe");
+            ok = !dlHttpCore(url, NULL, tmp, &status, FALSE, NULL, NULL) && status == 200 && appsCheckSigner(tmp, APPS[APP_STEAM].signer) == S_OK;
+            DeleteFileW(tmp);
+        }
+        wprintf(L"steam setup test: %s (%s)\n", ok ? L"PASS" : L"FAIL", url);
+        filePass = filePass && ok;
+        wchar_t win[MAX_PATH], inWin[MAX_PATH];
+        GetWindowsDirectoryW(win, MAX_PATH);
+        swprintf(inWin, MAX_PATH, L"%s\\Steam", win);
+        BOOL dirs = appsSteamDirOk(L"C:\\Program Files (x86)\\Steam") && appsSteamDirOk(L"D:\\Steam") && appsSteamDirOk(L"E:\\Games\\Steam") &&
+                    !appsSteamDirOk(inWin) && !appsSteamDirOk(L"Steam") && !appsSteamDirOk(L"\\\\server\\share\\Steam") &&
+                    !appsSteamDirOk(L"D:\\a\"b") && !appsSteamDirOk(L"D:\\x\\..\\Windows") && !appsSteamDirOk(L"D:");
+        wprintf(L"steam folder rule test: %s\n", dirs ? L"PASS" : L"FAIL");
+        filePass = filePass && dirs;
+        wchar_t sd[MAX_PATH], ver[64], exe[MAX_PATH];
+        BOOL found = appsSteamFolder(sd);
+        BOOL seen = appsFindInstalledEx(&APPS[APP_STEAM], ver, 64, exe);
+        wprintf(L"steam found test: %s (folder %s, installed %s, %s)\n", !found || (seen && exe[0]) ? L"PASS" : L"FAIL",
+                found ? sd : L"none", seen ? ver : L"no", exe);
+        filePass = filePass && (!found || (seen && exe[0]));
     }
 
     // GPU drivers: the hotfix search finds the real 621.35 above 621.24, and AMD's pages give a driver for a laptop Radeon,

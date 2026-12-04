@@ -64,8 +64,9 @@ The in-app **Update** checks this hash by itself.
 - **Download Windows**: builds a bootable x64 or Arm64 ISO from Microsoft's files via UUP dump, with the
   editions, language and preinstalled apps you choose, in Documents or a work folder you pick.
 - **Install Apps**: silent installs and updates of Firefox, IDM, PotPlayer, Chrome Remote Desktop, NanaZip and
-  Tailscale on Page 1, and AB Download Manager and ArtCraft Launcher (from their GitHub releases, SHA-256 checked)
-  and HWiNFO on Page 2 (its gear sets HWiNFO's on-screen display, dark mode and tray start), plus Intelligent Terminal
+  Tailscale on Page 1, and AB Download Manager, ArtCraft Launcher and Notepad++ (from their GitHub releases, SHA-256 checked),
+  HWiNFO (its gear sets HWiNFO's on-screen display, dark mode and tray start) and Steam (it asks only for Steam's language
+  and folder, and its Start menu shortcut starts Steam in the notification area) on Page 2, plus Intelligent Terminal
   and NVIDIA Control Panel from the Microsoft Store (with NVIDIA's desktop context menu and tray icon turned off),
   with signature checks and tidy Start menu shortcuts. The red × on a row uninstalls that app silently
   with its own uninstaller. **Download NVIDIA driver** and **Download AMD
@@ -111,7 +112,7 @@ own privacy policies apply:
 - **Windows AIO → ESD to ISO:** GitHub, to fetch abbodi1406's [esd-decrypter-wimlib](https://github.com/abbodi1406/BatUtil).
 - **MS Office 365:** Microsoft's Office CDN. Opening this page checks it for the newest builds.
 - **Install Apps:** the publishers' download servers (Mozilla, Internet Download Manager, PotPlayer/Kakao, Google,
-  Tailscale, the sac.sk mirror for HWiNFO), GitHub for AB Download Manager and ArtCraft Launcher, and the Microsoft
+  Tailscale, the sac.sk mirror for HWiNFO, Valve for Steam), GitHub for AB Download Manager, ArtCraft Launcher and Notepad++, and the Microsoft
   Store for NanaZip, Intelligent Terminal and NVIDIA Control Panel.
   Opening this page checks those servers for the newest versions.
   The driver buttons ask NVIDIA's driver lookup and download server, or amd.com, only when pressed; the graphics
@@ -135,8 +136,9 @@ MIT; see [LICENSE](LICENSE). Two small parts come from other MIT-licensed projec
 ## Changelog
 Highlights only. Every release's full notes are on the [Releases page](https://github.com/misal1337/windows-chosen-utilities/releases).
 
-- **v2.1**: Intelligent Terminal and NVIDIA Control Panel on Install Apps Page 2. Prevent Delayed Start on Misc
-  Tweaks. Terminal Settings Restore removed.
+- **v2.1**: Intelligent Terminal, NVIDIA Control Panel, Notepad++ and Steam on Install Apps Page 2. NanaZip gets its
+  context menu options. HWiNFO's gear has a factory reset, and closing HWiNFO keeps it in the notification area.
+  Prevent Delayed Start on Misc Tweaks. Terminal Settings Restore removed.
 - **v2.0** (2 Dec 2026): the exe is code-signed, with a Certum open-source code-signing certificate. New
   screenshots.
 - **v1.14** (28 Nov 2026): HWiNFO on Install Apps Page 2, with a settings box for its on-screen display (up to 5

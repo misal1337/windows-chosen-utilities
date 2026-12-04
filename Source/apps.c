@@ -8,7 +8,7 @@
 
 #define RES_POT_REG 30                    // app.rc embeds apps/PotPlayerMini64.reg under this id
 
-enum { APP_FIREFOX, APP_IDM, APP_POT, APP_CRD, APP_NANAZIP, APP_TAILSCALE, APP_ABDM, APP_CRAFT, APP_HWINFO, APP_ITERM, APP_NVCP, APP_COUNT };
+enum { APP_FIREFOX, APP_IDM, APP_POT, APP_CRD, APP_NANAZIP, APP_TAILSCALE, APP_ABDM, APP_CRAFT, APP_HWINFO, APP_ITERM, APP_NVCP, APP_NPP, APP_STEAM, APP_COUNT };
 #define ABDM_REPO L"amir1376/ab-download-manager"
 #define APPS_PAGES 2                      // the page's sections (Page 1, Page 2); AppDef.page says where each app is
 enum { KIND_EXE, KIND_MSI, KIND_MSIX };
@@ -72,10 +72,41 @@ static const AppDef APPS[APP_COUNT] = {
     // NVIDIA's classic control panel; after installing, its desktop context menu and tray icon are turned off (appsNvcpQuiet)
     { L"NVIDIA Control Panel", L"NVIDIA Control Panel", NULL, NULL, FALSE, NULL, NULL, NULL, NULL, KIND_MSIX,
       NULL, L"NVIDIACorp.NVIDIAControlPanel_", NULL, L"9NF8H0H7WMLT", FALSE, 1 },
+    // Notepad++: its NSIS setup from its GitHub releases (SHA-256 GitHub lists, and signed "NOTEPAD++"), for all users
+    { L"Notepad++", L"Notepad++", L"Notepad++", L"notepad++.exe", TRUE, L"NOTEPAD++", L"/S", NULL,
+      L"Notepad++", KIND_EXE, NULL, NULL, L"NotepadPP_setup.exe", NULL, FALSE, 1,
+      L"notepad-plus-plus/notepad-plus-plus", L"npp.%s.Installer.%s.exe" },
+    // Steam: Valve's NSIS setup, run silently into the folder the user picks (/D=), with the language they pick written
+    // where Steam keeps it (HKCU\Software\Valve\Steam\Language). Steam updates itself, so no Update button. Its Start
+    // menu shortcut starts it with -silent (in the notification area, without its store window).
+    { L"Steam", L"Steam", L"Steam", L"steam.exe", TRUE, L"Valve Corp.", L"/S",
+      L"https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe", L"Steam", KIND_EXE, NULL, NULL, L"SteamSetup.exe",
+      NULL, FALSE, 1 },
 };
 // How each uninstaller runs silently (an .msi: msiexec /x, a packaged app: Remove-AppxPackage)
 static const wchar_t* APPS_UNINST[APP_COUNT] = { L"/S", L"-skdlgs", L"/S", NULL, NULL, NULL, L"/S", NULL,
-                                                 L"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" };
+                                                 L"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART", NULL, NULL, L"/S", L"/S" };
+// Steam: the folder the user picked (the helper gets it as --steam-dir="…") and the language (the window writes it)
+static wchar_t g_appsSteamDir[MAX_PATH];
+static int g_appsSteamLang = 0;
+static const wchar_t* const STEAM_LANG_NAME[] = { L"English", L"Deutsch", L"Français", L"Español - España", L"Español - Latinoamérica",
+    L"Português - Brasil", L"Português", L"Italiano", L"Русский", L"Polski", L"Українська", L"Türkçe", L"Nederlands", L"Svenska",
+    L"Dansk", L"Suomi", L"Norsk", L"Čeština", L"Magyar", L"Română", L"Български", L"Ελληνικά", L"日本語", L"한국어",
+    L"简体中文", L"繁體中文", L"ไทย", L"Tiếng Việt", L"Bahasa Indonesia", L"العربية" };
+static const wchar_t* const STEAM_LANG_ID[] = { L"english", L"german", L"french", L"spanish", L"latam",
+    L"brazilian", L"portuguese", L"italian", L"russian", L"polish", L"ukrainian", L"turkish", L"dutch", L"swedish",
+    L"danish", L"finnish", L"norwegian", L"czech", L"hungarian", L"romanian", L"bulgarian", L"greek", L"japanese", L"koreana",
+    L"schinese", L"tchinese", L"thai", L"vietnamese", L"indonesian", L"arabic" };
+#define STEAM_LANGS ((int)(sizeof(STEAM_LANG_ID) / sizeof(STEAM_LANG_ID[0])))
+// A folder Steam may go into: a full path on a drive (C:\…), not inside Windows' folder, with room for Steam's own paths
+static BOOL appsSteamDirOk(const wchar_t* d) {
+    wchar_t win[MAX_PATH];
+    size_t n = wcslen(d);
+    if (n < 4 || n > MAX_PATH - 60 || !iswalpha(d[0]) || d[1] != L':' || d[2] != L'\\' || wcschr(d, L'"') || wcsstr(d, L"..")) return FALSE;
+    GetWindowsDirectoryW(win, MAX_PATH);
+    size_t w = wcslen(win);
+    return !(n >= w && !_wcsnicmp(d, win, w) && (d[w] == 0 || d[w] == L'\\'));
+}
 #define IDM_PAGE L"https://www.internetdownloadmanager.com/download.html"
 static const wchar_t* POT_EXTS[] = { L".mp4", L".mkv", L".mpg", L".mpeg", L".wmv" };
 static const wchar_t* NANAZIP_EXTS[] = { L".zip", L".rar", L".7z" };
@@ -164,6 +195,17 @@ static BOOL appsFindPackage(const AppDef* a, wchar_t* ver, int cch) {
     return ver[0] != 0;
 }
 
+// Steam's folder as Steam records it (HKLM\SOFTWARE\WOW6432Node\Valve\Steam InstallPath), if steam.exe is there: a Steam
+// folder copied from another PC or kept through a Windows reinstall has no uninstall entry, only this.
+static BOOL appsSteamFolder(wchar_t* dir /* MAX_PATH */) {
+    DWORD cb = MAX_PATH * sizeof(wchar_t);
+    wchar_t exe[MAX_PATH];
+    dir[0] = 0;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Valve\\Steam", L"InstallPath", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6432KEY, NULL, dir, &cb) ||
+        !dir[0] || PathIsRelativeW(dir) || swprintf(exe, MAX_PATH, L"%s\\steam.exe", dir) < 0 || !isFile(exe)) { dir[0] = 0; return FALSE; }
+    return TRUE;
+}
+
 // Looks through the uninstall entries Windows lists in Apps > Installed apps. exe gets its program, if it has one.
 // listedAs gets its full DisplayName (256), if asked.
 static BOOL appsFindInstalledName(const AppDef* a, wchar_t* ver, int cch, wchar_t* exe /* MAX_PATH, or NULL */, wchar_t* listedAs) {
@@ -205,6 +247,13 @@ static BOOL appsFindInstalledName(const AppDef* a, wchar_t* ver, int cch, wchar_
             return TRUE;
         }
         RegCloseKey(k);
+    }
+    wchar_t sd[MAX_PATH];
+    if (a == &APPS[APP_STEAM] && appsSteamFolder(sd)) {       // Steam without an uninstall entry
+        lstrcpynW(ver, sd, cch);                              // its folder: steam.exe's own numbers mean nothing to a user
+        if (exe) swprintf(exe, MAX_PATH, L"%s\\steam.exe", sd);
+        if (listedAs) lstrcpynW(listedAs, L"Steam", 256);
+        return TRUE;
     }
     return FALSE;
 }
@@ -506,12 +555,13 @@ static BOOL appsLatestVersion(int app, wchar_t* out, int cch) {
         ok = appsGoogleLatest(CRD_APPID, out, cch);
         break;
     case APP_NANAZIP: case APP_ITERM: case APP_NVCP:    // the Microsoft Store updates them, so no Update button
+    case APP_STEAM:                                     // and Steam updates itself
         break;
     case APP_TAILSCALE:
         if (!dlHttp(L"https://pkgs.tailscale.com/stable/?mode=json", &body, NULL, &status) && status == 200)
             ok = appsJsonVersion(body, "\"MSIsVersion\"", out, cch);
         break;
-    case APP_ABDM: case APP_CRAFT: {
+    case APP_ABDM: case APP_CRAFT: case APP_NPP: {
         wchar_t url[600], sha[65];
         ok = appsGhRelease(&APPS[app], out, cch, url, 600, sha);
         break;
@@ -714,7 +764,10 @@ static void appsPlaceShortcut(const AppDef* a) {
     if (FAILED(SHGetKnownFolderPath(&FOLDERID_CommonPrograms, 0, NULL, &base))) return;
     swprintf(lnk, MAX_PATH, L"%s\\%s.lnk", base, a->link);
     CoTaskMemFree(base);
-    if (isFile(lnk)) return;
+    // Steam's starts it in the notification area, without its store window (the user's shortcut), so it's always
+    // written, over the one Steam's setup makes
+    const wchar_t* largs = a == &APPS[APP_STEAM] ? L"-silent" : NULL;
+    if (isFile(lnk) && !largs) return;
     lstrcpynW(dir, exe, MAX_PATH);
     PathRemoveFileSpecW(dir);
     HRESULT co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
@@ -722,9 +775,11 @@ static void appsPlaceShortcut(const AppDef* a) {
     if (SUCCEEDED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void**)&sl))) {
         sl->lpVtbl->SetPath(sl, exe);
         sl->lpVtbl->SetWorkingDirectory(sl, dir);
+        if (largs) sl->lpVtbl->SetArguments(sl, largs);
         IPersistFile* pf = NULL;
         if (SUCCEEDED(sl->lpVtbl->QueryInterface(sl, &IID_IPersistFile, (void**)&pf))) {
-            if (SUCCEEDED(pf->lpVtbl->Save(pf, lnk, TRUE))) appsSay(L"Added Start menu shortcut: Programs\\%s.lnk", a->link);
+            if (SUCCEEDED(pf->lpVtbl->Save(pf, lnk, TRUE))) appsSay(largs ? L"Start menu shortcut: Programs\\%s.lnk, starting it with %s"
+                                                                           : L"Added Start menu shortcut: Programs\\%s.lnk", a->link, largs);
             pf->lpVtbl->Release(pf);
         }
         sl->lpVtbl->Release(sl);
@@ -1219,8 +1274,13 @@ run:
                 appsSay(L"Running: msiexec /i %s %s", PathFindFileNameW(path), a->args);
             } else {
                 lstrcpynW(runner, path, MAX_PATH);
-                swprintf(cmd, MAX_PATH * 2 + 400, L"\"%s\" %s", path, a->args);
-                appsSay(L"Running: %s %s", PathFindFileNameW(path), a->args);
+                if (app == APP_STEAM && g_appsSteamDir[0]) {     // NSIS takes the folder last, unquoted, even with spaces
+                    swprintf(cmd, MAX_PATH * 2 + 400, L"\"%s\" %s /D=%s", path, a->args, g_appsSteamDir);
+                    appsSay(L"Running: %s %s /D=%s", PathFindFileNameW(path), a->args, g_appsSteamDir);
+                } else {
+                    swprintf(cmd, MAX_PATH * 2 + 400, L"\"%s\" %s", path, a->args);
+                    appsSay(L"Running: %s %s", PathFindFileNameW(path), a->args);
+                }
             }
             STARTUPINFOW si = { sizeof(si) }; PROCESS_INFORMATION pi;
             if (!CreateProcessW(runner, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi)) code = GetLastError();
@@ -1371,7 +1431,13 @@ static DWORD appsUninstall(int app) {
         appsSay(L"Removing the package (Remove-AppxPackage %s)…", pkg);
         code = appsRunLogged(runner, cmd);
     } else {
-        if (!appsFindEntry(a, key, uninst, &msi)) { appsSay(L"Couldn't find %s's uninstall entry.", a->name); return APS_CODE(APS_MISSING, 0); }
+        wchar_t sd[MAX_PATH];
+        if (!appsFindEntry(a, key, uninst, &msi)) {
+            if (app == APP_STEAM && appsSteamFolder(sd)) {   // Steam without an uninstall entry: the uninstaller in its folder
+                swprintf(uninst, 1024, L"\"%s\\uninstall.exe\"", sd);
+                key[0] = 0; msi = FALSE;
+            } else { appsSay(L"Couldn't find %s's uninstall entry.", a->name); return APS_CODE(APS_MISSING, 0); }
+        }
         if (msi && key[0] == L'{') {
             systemPath(runner, L"msiexec.exe");
             swprintf(cmd, MAX_PATH * 2 + 1200, L"\"%s\" /x %s /qn /norestart", runner, key);
@@ -1448,6 +1514,11 @@ static int appsHelperMain(const wchar_t* cmd) {
     if (app < 0 || app >= APP_COUNT) return (int)APS_CODE(APS_INSTALL, ERROR_INVALID_PARAMETER);
     g_appsNotify = cmdNotify(cmd);
     if (wcsstr(cmd, L" --uninstall")) return (int)appsUninstall(app);
+    const wchar_t* sd = wcsstr(cmd, L" --steam-dir=\"");
+    if (app == APP_STEAM && sd) {
+        cmdQuoted(sd + 14, g_appsSteamDir, MAX_PATH);
+        if (!appsSteamDirOk(g_appsSteamDir)) { appsSay(L"Not a folder Steam can go into: %s", g_appsSteamDir); return (int)APS_CODE(APS_FOLDER, ERROR_BAD_PATHNAME); }
+    }
     return (int)appsInstall(app, wcsstr(cmd, L" --update") != NULL);
 }
 
@@ -1594,6 +1665,12 @@ static DWORD WINAPI appsProc(LPVOID arg) {
                 g_appsWhat = L"make PotPlayer the default";
                 fin = appsSetDefaults(POT_EXTS, (int)(sizeof(POT_EXTS) / sizeof(POT_EXTS[0])), appsPotProgId, L"PotPlayer", g_appsExt, 16);
             }
+        } else if (j->app == APP_STEAM) {      // the language picked, where Steam's setup keeps it (this user's)
+            g_appsWhat = L"set its language";
+            const wchar_t* id = STEAM_LANG_ID[g_appsSteamLang];
+            fin = (DWORD)RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"Language", REG_SZ, id, (DWORD)((wcslen(id) + 1) * sizeof(wchar_t)));
+            if (fin) appsSay(L"Couldn't set Steam's language (error %lu).", fin);
+            else appsSay(L"Steam's language: %s (HKCU\\Software\\Valve\\Steam, Language = %s).", STEAM_LANG_NAME[g_appsSteamLang], id);
         } else if (j->app == APP_NANAZIP) {
             PostMessageW(g_hwnd, WM_APP_APPSPROG, APP_STEP_SETTINGS, 0);
             g_appsWhat = L"make NanaZip the default";
@@ -1832,6 +1909,34 @@ static void appsJobHead(int app, int mode, BOOL reinstall) {
     appsLogAdd(head, FALSE);
 }
 
+// Steam's two questions, asked here because its setup then runs silently: its language (a list), then its folder
+// (Windows' folder picker; a Steam folder is made in the one picked). FALSE if either is cancelled.
+static BOOL appsSteamAsk(void) {
+    int pick = g_appsSteamLang;
+    DlgExtra x = { 0 };
+    x.items = STEAM_LANG_NAME; x.nItems = STEAM_LANGS; x.pick = &pick;
+    if (showDialogEx(g_hwnd, L"Install Steam",
+                     L"Steam's setup runs silently, so it asks only this: its language here, then the folder to install it in "
+                     L"(a Steam folder is made there). Its Start menu shortcut starts it in the notification area, without its store window.",
+                     NULL, 0, L"Next", L"Cancel", 0, &x) != 1 || pick < 0 || pick >= STEAM_LANGS) return FALSE;
+    wchar_t start[MAX_PATH], got[MAX_PATH];
+    if (appsSteamFolder(start)) PathRemoveFileSpecW(start);        // where Steam is now, else Program Files (x86)
+    else ExpandEnvironmentStringsW(L"%ProgramFiles(x86)%", start, MAX_PATH);
+    for (;;) {
+        if (!pickFolderAt(got, start, L"Choose where to install Steam (a Steam folder is made here)", L"Install here")) return FALSE;
+        size_t n = wcslen(got);
+        if (_wcsicmp(PathFindFileNameW(got), L"Steam") && n + 7 < MAX_PATH) {
+            if (n && got[n - 1] != L'\\') wcscat(got, L"\\");
+            wcscat(got, L"Steam");
+        }
+        if (appsSteamDirOk(got)) break;
+        okDialog(L"Choose another folder", L"Steam can't go there. Choose a folder on a drive, outside the Windows folder.");
+    }
+    lstrcpynW(g_appsSteamDir, got, MAX_PATH);
+    g_appsSteamLang = pick;
+    return TRUE;
+}
+
 static void appsStart(int app, int mode) {
     if (g_busy != 0 || app < 0 || app >= APP_COUNT) return;
     const AppDef* a = &APPS[app];
@@ -1842,26 +1947,31 @@ static void appsStart(int app, int mode) {
     if (a->closeFirst && appsPids(a->exe, pids, 4)) {
         wchar_t title[80], body[300];
         swprintf(title, 80, L"Close %s first", a->name);
-        swprintf(body, 300, app == APP_IDM || app == APP_ABDM || app == APP_HWINFO
+        swprintf(body, 300, app == APP_IDM || app == APP_ABDM || app == APP_HWINFO || app == APP_STEAM
             ? L"%s is running. It may only show in the notification area: right-click its icon and choose Exit. Then press %s again."
             : L"%s is open. Close it, then press %s again.", a->name,
             un ? L"\x00D7" : update ? L"Update" : reinstall ? L"Reinstall IDM" : a->label);
         okDialog(title, body);
         return;
     }
+    // Steam's language and folder: these questions are its confirmation
+    BOOL steamAsked = FALSE;
+    if (app == APP_STEAM && mode == APPS_INSTALL) { if (!appsSteamAsk()) return; steamAsked = TRUE; }
     // where it runs, and whether a UAC prompt comes (which is then the confirmation)
     BOOL inProc = a->perUser || (un && a->kind == KIND_MSIX);
     wchar_t lnk[MAX_PATH];
     BOOL linkThere = appsLinkPath(a, lnk) && isFile(lnk);
     BOOL needLinks = a->perUser && !g_elevated && a->link && (un ? linkThere : !linkThere);
     BOOL uacConfirms = (inProc ? needLinks : TRUE) && !askInApp();
-    if (!update && !uacConfirms) {          // Update starts at once (user's choice); the rest ask first
+    // Update starts at once (user's choice); the rest ask first. Removing Steam always asks: its uninstaller deletes the games.
+    if (!update && !steamAsked && (!uacConfirms || (un && app == APP_STEAM))) {
         wchar_t title[80], body[400];
         if (un) {
             swprintf(title, 80, L"Uninstall %s?", a->name);
             swprintf(body, 400, L"This removes %s %s from this PC with its own uninstaller, silently.%s", a->name, g_appsVer[app],
                      app == APP_CRD ? L" If you're connected to this PC through it right now, the connection ends." :
-                     app == APP_TAILSCALE ? L" If you reach this PC through Tailscale right now, the connection ends." : L"");
+                     app == APP_TAILSCALE ? L" If you reach this PC through Tailscale right now, the connection ends." :
+                     app == APP_STEAM ? L" Steam's uninstaller also deletes every game installed in its folder." : L"");
         } else if (reinstall) {
             swprintf(title, 80, L"Reinstall %s?", a->name);
             swprintf(body, 400, L"This downloads the full setup of the newest %s from its publisher and installs it silently over %s. "
@@ -1911,8 +2021,9 @@ static void appsStart(int app, int mode) {
         InvalidateRect(g_hwnd, NULL, FALSE);
         return;
     }
-    wchar_t args[40]; BOOL cancelled = FALSE;
-    swprintf(args, 40, L"--apps-install=%d%s", app, update ? L" --update" : un ? L" --uninstall" : L"");
+    wchar_t args[MAX_PATH + 80]; BOOL cancelled = FALSE;
+    swprintf(args, MAX_PATH + 80, L"--apps-install=%d%s", app, update ? L" --update" : un ? L" --uninstall" : L"");
+    if (steamAsked) swprintf(args + wcslen(args), MAX_PATH + 80 - wcslen(args), L" --steam-dir=\"%s\"", g_appsSteamDir);
     HANDLE helper = NULL;
     if (g_elevated) helper = startHelperDirect(args);
     else if (!startElevatedHelper(args, &helper, &cancelled)) helper = NULL;
@@ -1986,6 +2097,9 @@ static void appsOnDone(DWORD fin) {
                                      L"and notification tray icon are off.", a->name, g_appsVer[app]);
         else if (a->storeId)
             swprintf(g_appsMsg, 400, L"%s %s is installed from the Microsoft Store, which keeps it updated.", a->name, g_appsVer[app]);
+        else if (app == APP_STEAM)
+            swprintf(g_appsMsg, 400, L"%s is installed in %s, in %s. Its Start menu shortcut starts it in the notification area.",
+                     a->name, g_appsSteamDir, STEAM_LANG_NAME[g_appsSteamLang]);
         else if (app == APP_CRD)
             swprintf(g_appsMsg, 400, L"%s Host %s is installed. To reach this PC, set it up at remotedesktop.google.com/access.",
                      a->name, g_appsVer[app]);
@@ -2190,7 +2304,7 @@ static void drawApps(int cL, int cR) {
     BOOL en = g_busy == 0, shield = !g_elevated;
     g_aioSmall = TRUE;                   // every button here in the smaller font, so the rows look even
     static const int IDS[APP_COUNT] = { A_P_FIREFOX, A_P_IDM, A_P_POT, A_P_CRD, A_P_NANAZIP, A_P_TAILSCALE, A_P_ABDM, A_P_CRAFT, A_P_HWINFO,
-                                        A_P_ITERM, A_P_NVCP };
+                                        A_P_ITERM, A_P_NVCP, A_P_NPP, A_P_STEAM };
     for (int i = 0; i < APP_COUNT; i++) {
         if (APPS[i].page != g_appsPage) continue;
         // IDM installed: its button reinstalls with the full setup (Update uses IDM's own smaller update)
@@ -2235,8 +2349,8 @@ static void drawApps(int cL, int cR) {
              ? L"Installed silently from the publisher, signature checked, with one shortcut in Start Menu and none on the desktop. "
                L"Pot Player gets this app's settings and opens MP4, MKV, MPG, MPEG and WMV. NanaZip comes from the "
                L"Microsoft Store, which updates it, and opens ZIP, RAR and 7Z."
-             : L"AB DM and Craft Launcher come from GitHub releases, SHA-256 checked, for your account only; HWiNFO from its "
-               L"mirror, signature checked. Intelligent Terminal and NVIDIA Control Panel come from the Microsoft Store, which "
+             : L"AB DM and Craft Launcher (for your account only) and Notepad++ come from GitHub releases, SHA-256 checked; HWiNFO "
+               L"and Steam are signature checked. Intelligent Terminal and NVIDIA Control Panel come from the Microsoft Store, which "
                L"updates them; NVIDIA's context menu and tray icon are turned off.",
              n1, mutedRGB(), DT_LEFT | DT_WORDBREAK);
 

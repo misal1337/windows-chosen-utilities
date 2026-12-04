@@ -421,15 +421,18 @@ static void aioClick(int id, int x, int y) {
     case A_P_HWINFO:  appsClick(APP_HWINFO); break;
     case A_P_ITERM:   appsClick(APP_ITERM); break;
     case A_P_NVCP:    appsClick(APP_NVCP); break;
+    case A_P_NPP:     appsClick(APP_NPP); break;
+    case A_P_STEAM:   appsClick(APP_STEAM); break;
     case A_P_HWSET:   appsHwinfoSettingsClick(); break;
     case A_P_PAGE0: case A_P_PAGE1: appsPageClick(id - A_P_PAGE0); break;
     case A_P_NVIDIA:  gpuClick(GPU_NV); break;
     case A_P_AMD:     gpuClick(GPU_AMD); break;
     case A_P_UPD0: case A_P_UPD0 + 1: case A_P_UPD0 + 2: case A_P_UPD0 + 3: case A_P_UPD0 + 4: case A_P_UPD0 + 5: case A_P_UPD0 + 6: case A_P_UPD0 + 7:
-    case A_P_UPD0 + 8: case A_P_UPD0 + 9: case A_P_UPD0 + 10: case A_P_UPD0 + 11:
+    case A_P_UPD0 + 8: case A_P_UPD0 + 9: case A_P_UPD0 + 10: case A_P_UPD0 + 11: case A_P_UPD0 + 12: case A_P_UPD0 + 13:
         appsUpdateClick(id - A_P_UPD0); break;
     case A_P_DEL0: case A_P_DEL0 + 1: case A_P_DEL0 + 2: case A_P_DEL0 + 3: case A_P_DEL0 + 4:
     case A_P_DEL0 + 5: case A_P_DEL0 + 6: case A_P_DEL0 + 7: case A_P_DEL0 + 8: case A_P_DEL0 + 9: case A_P_DEL0 + 10: case A_P_DEL0 + 11:
+    case A_P_DEL0 + 12: case A_P_DEL0 + 13:
         appsUninstallClick(id - A_P_DEL0); break;
     case A_T_EXPLORE: case A_T_GALLERY: case A_T_VBS: case A_T_RDP: case A_T_MAPDELAY: case A_T_STARTDELAY: case A_T_WUDRV: case A_T_THEME: case A_T_REGION: case A_T_ANNOY:
         tweakButtonClicked(id); break;

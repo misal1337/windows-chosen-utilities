@@ -273,12 +273,20 @@ static HWND cmdNotify(const wchar_t* from) {
 }
 
 // ---------- pickers ----------
-static BOOL pickFolder(wchar_t* out) {
+// Windows' folder picker; start (NULL: its own choice) is the folder it opens in, title and okLabel replace its own words
+static BOOL pickFolderAt(wchar_t* out, const wchar_t* start, const wchar_t* title, const wchar_t* okLabel) {
     IFileOpenDialog* d = NULL; BOOL ok = FALSE;
     if (FAILED(CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER, &IID_IFileOpenDialog, (void**)&d))) return FALSE;
     DWORD o = 0;
     d->lpVtbl->GetOptions(d, &o);
     d->lpVtbl->SetOptions(d, o | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+    if (title) d->lpVtbl->SetTitle(d, title);
+    if (okLabel) d->lpVtbl->SetOkButtonLabel(d, okLabel);
+    IShellItem* at = NULL;
+    if (start && SUCCEEDED(SHCreateItemFromParsingName(start, NULL, &IID_IShellItem, (void**)&at))) {
+        d->lpVtbl->SetFolder(d, at);
+        at->lpVtbl->Release(at);
+    }
     if (SUCCEEDED(d->lpVtbl->Show(d, g_hwnd))) {
         IShellItem* it = NULL;
         if (SUCCEEDED(d->lpVtbl->GetResult(d, &it))) {
@@ -292,6 +300,7 @@ static BOOL pickFolder(wchar_t* out) {
     d->lpVtbl->Release(d);
     return ok;
 }
+static BOOL pickFolder(wchar_t* out) { return pickFolderAt(out, NULL, NULL, NULL); }
 static BOOL pickOpen(wchar_t* out, const wchar_t* filter, const wchar_t* title) {
     wchar_t f[MAX_PATH] = L"";
     OPENFILENAMEW ofn = { sizeof(ofn) };
