@@ -59,10 +59,13 @@ static void hwIniDark(const wchar_t* ini, BOOL on) {
     if (on) WritePrivateProfileStringW(L"Settings", L"Theme", L"1", ini);
 }
 
-// The INI settings every install gets: shared memory on (so the gear can find the sensors) and no beta versions offered
+// The INI settings every install gets: shared memory on (so the gear can find the sensors), no beta versions offered,
+// and closing the sensors window minimizes HWiNFO to the notification area instead of quitting it (MinimalizeSensorsClose,
+// found in HWiNFO 8.60's memory and checked: without it a close ends the process, which looked like a crash)
 static void hwIniBase(const wchar_t* ini) {
     WritePrivateProfileStringW(L"Settings", L"SensorsSM", L"1", ini);
     WritePrivateProfileStringW(L"Settings", L"AutoUpdateBetaDisable", L"1", ini);
+    WritePrivateProfileStringW(L"Settings", L"MinimalizeSensorsClose", L"1", ini);
 }
 static void hwIniTray(const wchar_t* ini, BOOL on) {
     static const wchar_t* KEYS[] = { L"SensorsOnly", L"MinimalizeSensors", L"MinimalizeMainWnd" };
@@ -280,7 +283,7 @@ static int hwOsdHelper(const wchar_t* cmd) {
             appsSay(L"Couldn't replace HWiNFO64.INI (error %lu).", GetLastError()); rc = (int)GetLastError();
         } else {
             hwIniBase(ini);
-            appsSay(L"HWiNFO64.INI back to a fresh install's: only shared memory on and no beta versions, which this app sets when it installs HWiNFO.");
+            appsSay(L"HWiNFO64.INI back to a fresh install's: only shared memory on, no beta versions and closing to the notification area, which this app sets when it installs HWiNFO.");
         }
         if (!rc) appsSay(L"HWiNFO is back to its factory settings.");
     } else if (!RegCreateKeyExW(HKEY_CURRENT_USER, HW_SENS, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &s, NULL)) {

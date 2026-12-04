@@ -1247,9 +1247,9 @@ run:
             if (a->perUser) appsTidyShortcuts(a, FALSE);
             if (!a->perUser || g_elevated) { appsTidyShortcuts(a, TRUE); appsPlaceShortcut(a); }
             if (app == APP_IDM) appsIdmDriver(a);
-            if (app == APP_HWINFO) {        // no beta versions offered, and shared memory on for the gear (HWiNFO64.INI)
+            if (app == APP_HWINFO) {        // no beta versions offered, shared memory on for the gear, close = minimize (HWiNFO64.INI)
                 wchar_t ini[MAX_PATH];
-                if (hwIniPath(ini)) { hwIniBase(ini); appsSay(L"HWiNFO64.INI: beta versions not offered, shared memory on."); }
+                if (hwIniPath(ini)) { hwIniBase(ini); appsSay(L"HWiNFO64.INI: beta versions not offered, shared memory on, closing minimizes to the notification area."); }
             }
         }
     }
