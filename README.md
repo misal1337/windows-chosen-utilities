@@ -1,4 +1,4 @@
-# Windows Chosen Utilities v2.1
+# Windows Chosen Utilities v2.2
 
 [![Download](https://img.shields.io/badge/Download-exe-0078D4?style=for-the-badge)](https://github.com/misal1337/windows-chosen-utilities/releases/latest)
 [![Latest release](https://img.shields.io/github/v/release/misal1337/windows-chosen-utilities?style=for-the-badge&label=version)](https://github.com/misal1337/windows-chosen-utilities/releases)
@@ -136,7 +136,9 @@ MIT; see [LICENSE](LICENSE). Two small parts come from other MIT-licensed projec
 ## Changelog
 Highlights only. Every release's full notes are on the [Releases page](https://github.com/misal1337/windows-chosen-utilities/releases).
 
-- **v2.1**: Intelligent Terminal, NVIDIA Control Panel, Notepad++ and Steam on Install Apps Page 2. NanaZip gets its
+- **v2.2** (7 Dec 2026): HWiNFO's on-screen display gets a colour per reading, and long names no longer wrap at large
+  text sizes.
+- **v2.1** (4 Dec 2026): Intelligent Terminal, NVIDIA Control Panel, Notepad++ and Steam on Install Apps Page 2. NanaZip gets its
   context menu options. HWiNFO's gear has a factory reset, and closing HWiNFO keeps it in the notification area.
   Prevent Delayed Start on Misc Tweaks. Terminal Settings Restore removed.
 - **v2.0** (2 Dec 2026): the exe is code-signed, with a Certum open-source code-signing certificate. New

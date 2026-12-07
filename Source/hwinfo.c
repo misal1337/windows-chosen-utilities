@@ -174,8 +174,11 @@ static DWORD hwRegDword(const wchar_t* sub, const wchar_t* name, DWORD def) {
 #define HW_SIZE_MIN 8
 #define HW_SIZE_MAX 48
 
-// What the OSD shows now, for the box: per reading, its row (1...) or 0 when it isn't shown, and its text size
-static void hwOsdNow(int item[HW_OSD_N], int size[HW_OSD_N]) {
+// HWiNFO keeps a reading's colour as 0xAABBGGRR (a COLORREF with FF on top); white when it has none yet
+#define HW_COLOR_DEF RGB(255, 255, 255)
+
+// What the OSD shows now, for the box: per reading, its row (1...) or 0 when it isn't shown, its text size and colour
+static void hwOsdNow(int item[HW_OSD_N], int size[HW_OSD_N], COLORREF color[HW_OSD_N]) {
     wchar_t keys[HW_OSD_N][64];
     BOOL sm = hwSmKeys(keys) > 0;
     for (int d = 0; d < HW_OSD_N; d++) {
@@ -184,7 +187,38 @@ static void hwOsdNow(int item[HW_OSD_N], int size[HW_OSD_N]) {
         if (item[d] < 0) item[d] = 99;
         size[d] = (int)hwRegDword(keys[d], L"OsdFontSizeText", HW_SIZE_DEF);
         if (size[d] < HW_SIZE_MIN || size[d] > HW_SIZE_MAX) size[d] = HW_SIZE_DEF;
+        color[d] = hwRegDword(keys[d], L"OsdColorText", 0xFF000000 | HW_COLOR_DEF) & 0xFFFFFF;
     }
+}
+
+// The OSD's width for the readings shown: HWiNFO wraps a label that doesn't fit in it (its own width is 500), so
+// it's made wide enough for the longest label at each one's text size (Verdana bold), or 500
+static DWORD hwOsdWidth(const int* pick, const int* psize, int np) {
+    HDC dc = GetDC(NULL);
+    int w = 500;
+    for (int i = 0; i < np; i++) {
+        const HwOsdDef* o = &HW_OSD[pick[i]];
+        HFONT f = CreateFontW(-psize[i], 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Verdana");
+        HGDIOBJ old = SelectObject(dc, f);
+        int lw = 0;
+        for (int k = 0; k < 4; k++) {           // the longest name this reading can have in HWiNFO
+            const char* t = o->sm[k];
+            wchar_t lab[64]; SIZE sz;
+            if (!t && k) break;
+            if (t) MultiByteToWideChar(CP_UTF8, 0, t, -1, lab, 64); else lstrcpynW(lab, L"Core Temperatures (avg)", 64);
+            if (GetTextExtentPoint32W(dc, lab, lstrlenW(lab), &sz) && sz.cx > lw) lw = sz.cx;
+        }
+        SIZE vs;                                // the value and unit beside it, with room between
+        if (!GetTextExtentPoint32W(dc, L"0000.000 RPM", 12, &vs)) vs.cx = psize[i] * 8;
+        SelectObject(dc, old); DeleteObject(f);
+        // HWiNFO gives the labels about 60% of the width (the wrap in a 500 wide OSD at size 22), so the label sets it
+        int need = max(lw * 9 / 5, lw + vs.cx + psize[i] * 3);
+        if (need > w) w = need;
+    }
+    ReleaseDC(NULL, dc);
+    int screen = GetSystemMetrics(SM_CXSCREEN);
+    if (screen > 0 && w > screen) w = screen;
+    return (DWORD)w;
 }
 
 // ---------- the helper (elevated: HWiNFO's folder, and the HKCU HWiNFO reads) ----------
@@ -208,20 +242,27 @@ static BOOL hwStart(void) {
     return TRUE;
 }
 
-// --hwinfo-osd=reset, or --hwinfo-osd=<tray 0|1><dark 0|1>:<reading>.<size>,<reading>.<size>... (the ticked ones, in order)
+// --hwinfo-osd=reset, or --hwinfo-osd=<tray 0|1><dark 0|1>:<reading>.<size>.<RRGGBB>,... (the ticked ones, in order)
 static int hwOsdHelper(const wchar_t* cmd) {
     g_appsNotify = cmdNotify(cmd);
     const wchar_t* a = cmd + 13;
     BOOL reset = !wcsncmp(a, L"reset", 5);
     int tray = reset ? -1 : (a[0] == L'1'), dark = reset ? -1 : (a[1] == L'1'), pick[HW_OSD_N], psize[HW_OSD_N], np = 0;
+    COLORREF pcol[HW_OSD_N];
     if (!reset) {
         for (const wchar_t* q = wcschr(a, L':'); q && *q && np < HW_OSD_MAX; ) {
             q++;
             if (*q < L'0' || *q > L'9') break;
             int d = (int)wcstol(q, (wchar_t**)&q, 10), sz = HW_SIZE_DEF;
+            DWORD rgb = 0xFFFFFFFF;             // none given: the reading keeps its colour
             if (*q == L'.') sz = (int)wcstol(q + 1, (wchar_t**)&q, 10);
+            if (*q == L'.') rgb = (DWORD)wcstoul(q + 1, (wchar_t**)&q, 16) & 0xFFFFFF;
             if (sz < HW_SIZE_MIN || sz > HW_SIZE_MAX) sz = HW_SIZE_DEF;
-            if (d >= 0 && d < HW_OSD_N) { pick[np] = d; psize[np] = sz; np++; }
+            if (d >= 0 && d < HW_OSD_N) {
+                pick[np] = d; psize[np] = sz;
+                pcol[np] = rgb == 0xFFFFFFFF ? CLR_INVALID : RGB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+                np++;
+            }
         }
     }
     wchar_t ini[MAX_PATH];
@@ -311,10 +352,19 @@ static int hwOsdHelper(const wchar_t* cmd) {
             RegSetValueExW(rk, L"OsdItem", 0, REG_DWORD, (BYTE*)&row, sizeof(row));
             DWORD fs = (DWORD)psize[i];
             RegSetValueExW(rk, L"OsdFontSizeText", 0, REG_DWORD, (BYTE*)&fs, sizeof(fs));
+            if (pcol[i] != CLR_INVALID) { DWORD c = 0xFF000000 | pcol[i]; RegSetValueExW(rk, L"OsdColorText", 0, REG_DWORD, (BYTE*)&c, sizeof(c)); }
             cb = sizeof(v); if (RegQueryValueExW(rk, L"OsdShowLabel", NULL, NULL, (BYTE*)&v, &cb)) RegSetValueExW(rk, L"OsdShowLabel", 0, REG_DWORD, (BYTE*)&one, sizeof(one));
             cb = sizeof(v); if (RegQueryValueExW(rk, L"OsdShowUnit", NULL, NULL, (BYTE*)&v, &cb)) RegSetValueExW(rk, L"OsdShowUnit", 0, REG_DWORD, (BYTE*)&one, sizeof(one));
             RegCloseKey(rk);
-            appsSay(L"  OSD row %d: %s, size %d (%s)", i + 1, HW_OSD[pick[i]].label, psize[i], keys[pick[i]]);
+            if (pcol[i] != CLR_INVALID)
+                appsSay(L"  OSD row %d: %s, size %d, colour #%02X%02X%02X (%s)", i + 1, HW_OSD[pick[i]].label, psize[i],
+                        GetRValue(pcol[i]), GetGValue(pcol[i]), GetBValue(pcol[i]), keys[pick[i]]);
+            else appsSay(L"  OSD row %d: %s, size %d (%s)", i + 1, HW_OSD[pick[i]].label, psize[i], keys[pick[i]]);
+        }
+        if (np) {                           // wide enough that no label wraps onto a second line
+            DWORD w = hwOsdWidth(pick, psize, np);
+            RegSetValueExW(s, L"OsdWidth", 0, REG_DWORD, (BYTE*)&w, sizeof(w));
+            appsSay(L"  OSD width %lu, so every label fits on its line.", w);
         }
         DWORD en = np > 0;
         RegSetValueExW(s, L"OsdEnabled", 0, REG_DWORD, (BYTE*)&en, sizeof(en));
@@ -377,9 +427,10 @@ static void appsHwinfoSettingsClick(void) {
     if (g_busy != 0 || !g_appsVer[APP_HWINFO][0]) return;
     // the rows: those on the OSD now in their order, then the rest in the list's order
     int now[HW_OSD_N], order[HW_OSD_N], sizeOf[HW_OSD_N], sizes[HW_OSD_N];
+    COLORREF colorOf[HW_OSD_N], colors[HW_OSD_N];
     BOOL checks[HW_OSD_N];
     const wchar_t* items[HW_OSD_N];
-    hwOsdNow(now, sizeOf);
+    hwOsdNow(now, sizeOf, colorOf);
     int n = 0;
     for (int d = 0; d < HW_OSD_N; d++) if (now[d] > 0) order[n++] = d;
     for (int i = 1; i < n; i++)                     // by their OSD row (a stable insertion sort)
@@ -392,6 +443,7 @@ static void appsHwinfoSettingsClick(void) {
         if (checks[i] && ++on > HW_OSD_MAX) checks[i] = FALSE;
         items[i] = HW_OSD[order[i]].label;
         sizes[i] = sizeOf[order[i]];
+        colors[i] = colorOf[order[i]];
     }
     BOOL tray = hwTrayOn(), dark = hwDarkOn();
     int pick = 0;
@@ -401,10 +453,10 @@ static void appsHwinfoSettingsClick(void) {
     x.toggleText = L"Hide sensors and open only to the notification area"; x.toggle = &tray;
     x.toggleText2 = L"Dark mode (grey); unticked: light mode (white)"; x.toggle2 = &dark;
     x.resetText = L"Factory reset";
-    x.sizes = sizes; x.sizeMin = HW_SIZE_MIN; x.sizeMax = HW_SIZE_MAX;
+    x.sizes = sizes; x.sizeMin = HW_SIZE_MIN; x.sizeMax = HW_SIZE_MAX; x.colors = colors;
     int r = showDialogEx(g_hwnd, L"HWiNFO settings",
-                         L"On-screen display (HWiNFO's own, not RTSS): tick up to 5, the free version's limit; - and + set a reading's text size, "
-                         L"the arrows its place. HWiNFO is closed while this is saved, then started so the display shows.",
+                         L"On-screen display (HWiNFO's own, not RTSS): tick up to 5, the free version's limit; the swatch sets a reading's colour, "
+                         L"- and + its text size, the arrows its place. HWiNFO is closed while this is saved, then started so the display shows.",
                          NULL, 0, L"Apply", L"Cancel", 0, &x);
     if (r == 2) {
         if (askInApp() && !showDialog(g_hwnd, L"Reset HWiNFO to factory settings?",
@@ -415,9 +467,13 @@ static void appsHwinfoSettingsClick(void) {
         return;
     }
     if (r != 1) return;
-    wchar_t args[96], *p = args;
-    p += swprintf(p, 96, L"--hwinfo-osd=%d%d:", tray ? 1 : 0, dark ? 1 : 0);
+    wchar_t args[160], *p = args;
+    p += swprintf(p, 160, L"--hwinfo-osd=%d%d:", tray ? 1 : 0, dark ? 1 : 0);
     BOOL first = TRUE;
-    for (int i = 0; i < HW_OSD_N; i++) if (checks[i]) { p += swprintf(p, 96 - (p - args), first ? L"%d.%d" : L",%d.%d", order[i], sizes[i]); first = FALSE; }
+    for (int i = 0; i < HW_OSD_N; i++) if (checks[i]) {
+        p += swprintf(p, 160 - (p - args), first ? L"%d.%d.%02X%02X%02X" : L",%d.%d.%02X%02X%02X", order[i], sizes[i],
+                      GetRValue(colors[i]), GetGValue(colors[i]), GetBValue(colors[i]));
+        first = FALSE;
+    }
     hwRunHelper(args, L"> HWiNFO settings");
 }

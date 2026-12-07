@@ -135,6 +135,27 @@ static int dlgSizeAt(DlgState* d, int x, int y, int* item) {
     if (x > r - dp(32)) return 1;
     return 0;
 }
+// The colour swatch left of the size control: TRUE on it, *item gets the row
+#define DLG_COLOR_W 34                              // the swatch's slot, in from the size control's left edge
+static BOOL dlgColorAt(DlgState* d, int x, int y, int* item) {
+    if (!d->x || !d->x->sizes || !d->x->colors) return FALSE;
+    int i = dlgItemAt(d, x, y);
+    int r = d->list.right - dp(DLG_SIZE_R) - dp(96) - dp(6);
+    if (i < 0 || x < r - dp(DLG_COLOR_W - 6) || x > r) return FALSE;
+    *item = i;
+    return TRUE;
+}
+// Windows' colour picker for row i, its custom colours kept for this run of the app
+static void dlgPickColor(HWND h, DlgState* d, int i) {
+    static COLORREF custom[16] = { RGB(255,255,255), RGB(255,255,128), RGB(128,255,255), RGB(255,128,192),
+                                   RGB(255,77,107), RGB(128,255,128), RGB(255,192,64), RGB(160,160,255) };
+    CHOOSECOLORW cc = { sizeof(cc) };
+    cc.hwndOwner = h; cc.rgbResult = d->x->colors[i]; cc.lpCustColors = custom;
+    cc.Flags = CC_RGBINIT | CC_FULLOPEN | CC_ANYCOLOR;
+    if (ChooseColorW(&cc)) d->x->colors[i] = cc.rgbResult;
+    *d->x->pick = i;
+    InvalidateRect(h, NULL, FALSE);
+}
 static void dlgMoveRow(HWND h, DlgState* d, int i, int dir) {
     int j = i + dir;
     if (j < 0 || j >= d->x->nItems) return;
@@ -143,6 +164,7 @@ static void dlgMoveRow(HWND h, DlgState* d, int i, int dir) {
     BOOL tc = d->x->checks[i]; d->x->checks[i] = d->x->checks[j]; d->x->checks[j] = tc;
     if (d->x->order) { int to = d->x->order[i]; d->x->order[i] = d->x->order[j]; d->x->order[j] = to; }
     if (d->x->sizes) { int ts2 = d->x->sizes[i]; d->x->sizes[i] = d->x->sizes[j]; d->x->sizes[j] = ts2; }
+    if (d->x->colors) { COLORREF c = d->x->colors[i]; d->x->colors[i] = d->x->colors[j]; d->x->colors[j] = c; }
     *d->x->pick = j;
     InvalidateRect(h, NULL, FALSE);
 }
@@ -219,10 +241,16 @@ static void dlgPaintList(DlgState* d, int left, int right, int y, int bottom) {
             drawCheckbox(rc.left + dp(24), ry + rowH / 2, dp(16), d->x->checks[idx] ? 1.0 : 0.0, TRUE);
             tl = rc.left + dp(42);
         }
-        RECT t = { tl, ry, rc.right - dp(d->x->reorder ? 76 : 12) - (d->x->sizes ? dp(104) : 0), ry + rowH };
+        RECT t = { tl, ry, rc.right - dp(d->x->reorder ? 76 : 12) - (d->x->sizes ? dp(104) : 0) - (d->x->sizes && d->x->colors ? dp(DLG_COLOR_W) : 0), ry + rowH };
         if (d->x->sizes) {               // "-  20  +", right-aligned before the arrows
             int r = rc.right - dp(DLG_SIZE_R), cy = ry + rowH / 2, v = d->x->sizes[idx];
             Col f = buttonFillCol(), sep = sepCol();
+            if (d->x->colors) {          // the reading's colour, as a swatch
+                int sr = r - dp(96) - dp(6), sl = sr - dp(DLG_COLOR_W - 6);
+                COLORREF c = d->x->colors[idx];
+                fillRoundRect(sl, cy - dp(11), sr, cy + dp(11), dp(4), GetRValue(c), GetGValue(c), GetBValue(c), 1.0);
+                strokeRoundRect(sl, cy - dp(11), sr, cy + dp(11), dp(4), dp(1), sep.r, sep.g, sep.b, sep.a * (g_dark ? 1.6 : 2.4));
+            }
             for (int b = 0; b < 2; b++) {
                 int bl = b ? r - dp(30) : r - dp(96), br = bl + dp(28);
                 fillRoundRect(bl, cy - dp(11), br, cy + dp(11), dp(4), f.r, f.g, f.b, f.a);
@@ -560,6 +588,7 @@ static LRESULT CALLBACK DlgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         {
             int row = -1, dir = dlgArrowAt(d, p.x, p.y, &row);
             if (dir) { dlgMoveRow(h, d, row, dir); return 0; }
+            if (dlgColorAt(d, p.x, p.y, &row)) { dlgPickColor(h, d, row); return 0; }
             int sz = dlgSizeAt(d, p.x, p.y, &row);
             if (sz) {
                 int v = d->x->sizes[row] + sz;

@@ -128,6 +128,7 @@ typedef struct {
     const wchar_t* toggleText2; BOOL* toggle2; // and a second one below it
     const wchar_t* resetText;       // a small button beside the count: closes the dialog with result 2
     int* sizes; int sizeMin, sizeMax;   // a number per row with - and + beside it (font size), moved with the row
+    COLORREF* colors;               // with sizes: a colour swatch per row left of them; a click opens the colour picker
 } DlgExtra;
 static int showDialog(HWND owner, const wchar_t* title, const wchar_t* body,
                       const DlgRow* rows, int nrows,
