@@ -9,7 +9,7 @@
 //  - OSD: HKCU\Software\HWiNFO64\Sensors\<sensor id>_<instance>\<Type><reading id>, values OsdInclude (1 = shown) and
 //    OsdItem (its row, 1 first), and Sensors\OsdEnabled. A reading's key is its type name (Temp, Power, Other...) and
 //    the low part of its reading id in decimal: "Framerate Displayed (avg)", id 0x0800000A in the PresentMon sensor
-//    F0000FF0, is F0000FF0_0\Other10. Core temperatures are the DTS sensor's group row, Group1.
+//    F0000FF0, is F0000FF0_0\Other10. Core temperatures are a group row: Group1 of Intel's DTS sensor, Group2 of AMD's Enhanced one.
 // Sensor ids and instances depend on the hardware (this PC's GPU is E0002000_20), so the helper reads them from
 // HWiNFO's shared memory (SensorsSM=1, which it turns on), and only falls back to the ids seen on this PC.
 // HWiNFO runs as administrator and so reads the HKCU of the account it was elevated as: the elevated helper writes there.
@@ -73,6 +73,14 @@ static void hwIniTray(const wchar_t* ini, BOOL on) {
     WritePrivateProfileStringW(L"Settings", L"ShowWelcomeAndProgress", on ? L"0" : NULL, ini);   // removed: HWiNFO's default
 }
 
+// The core temperatures row is a group of the CPU sensor, numbered by CPU maker: Intel's DTS sensor (F0000400) has it
+// as Group1, AMD's Enhanced sensor (F0000501) as Group2 (its Group1 is another row; seen on a Ryzen PC, 2026-12-07)
+static BOOL hwCpuAmd(void) {
+    wchar_t v[32] = L""; DWORD cb = sizeof(v);
+    RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"VendorIdentifier", RRF_RT_REG_SZ, NULL, v, &cb);
+    return !wcscmp(v, L"AuthenticAMD");
+}
+
 // ---------- shared memory (the layout HWiNFO documents for its shared memory, version 2) ----------
 #pragma pack(push, 1)
 typedef struct { DWORD sig, ver, rev; long long poll; DWORD offS, sizeS, numS, offR, sizeR, numR; } HwSmHdr;
@@ -120,7 +128,8 @@ static int hwSmKeys(wchar_t keys[HW_OSD_N][64]) {
             }
             if (coreS >= 0) {
                 HwSmSensor* s = (HwSmSensor*)(p + h->offS + coreS * h->sizeS);
-                swprintf(keys[0], 64, L"%08lX_%lu\\Group1", s->id, s->inst);
+                BOOL amd = strstr(s->nameOrig, "AMD") || hwCpuAmd();
+                swprintf(keys[0], 64, L"%08lX_%lu\\Group%d", s->id, s->inst, amd ? 2 : 1);
             }
             for (int d = 1; d < HW_OSD_N; d++) {
                 BOOL isGpu = HW_OSD[d].sensor == 0xE0002000;
@@ -143,8 +152,14 @@ static int hwSmKeys(wchar_t keys[HW_OSD_N][64]) {
 // Without shared memory: the ids seen on this PC, at an instance HWiNFO already has a key for (else 0)
 static void hwFallbackKey(int d, wchar_t* key /* 64 */) {
     wchar_t pre[16], name[64];
-    swprintf(pre, 16, L"%08lX_", HW_OSD[d].sensor);
-    swprintf(key, 64, L"%s0\\%s", pre, HW_OSD[d].reading);
+    DWORD sensor = HW_OSD[d].sensor;
+    const wchar_t* reading = HW_OSD[d].reading;
+    if (hwCpuAmd() && (d == 0 || sensor == 0xF0002A00)) {    // AMD: core temperatures and package power are in its Enhanced sensor
+        sensor = 0xF0000501;
+        if (d == 0) reading = L"Group2";
+    }
+    swprintf(pre, 16, L"%08lX_", sensor);
+    swprintf(key, 64, L"%s0\\%s", pre, reading);
     HKEY k;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, HW_SENS, 0, KEY_ENUMERATE_SUB_KEYS, &k)) return;
     BOOL shown = FALSE, any = FALSE;      // an instance whose reading is on the OSD wins (old instances keep their keys)
@@ -153,7 +168,7 @@ static void hwFallbackKey(int d, wchar_t* key /* 64 */) {
         if (RegEnumKeyExW(k, i, name, &n, NULL, NULL, NULL, NULL)) break;
         if (_wcsnicmp(name, pre, 9)) continue;
         wchar_t sub[140]; HKEY r;
-        swprintf(sub, 140, L"%s\\%s", name, HW_OSD[d].reading);
+        swprintf(sub, 140, L"%s\\%s", name, reading);
         if (RegOpenKeyExW(k, sub, 0, KEY_QUERY_VALUE, &r)) continue;
         DWORD v = 0, cb = sizeof(v);
         shown = !RegQueryValueExW(r, L"OsdInclude", NULL, NULL, (BYTE*)&v, &cb) && v == 1;
