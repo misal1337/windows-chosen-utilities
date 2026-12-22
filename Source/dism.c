@@ -36,7 +36,7 @@ static wchar_t g_updStatus[512];
 static wchar_t g_updMsg[512];            // the worker's result, read by the window after the message arrives
 
 static const wchar_t* updRingName(const wchar_t* ring) {
-    if (!wcscmp(ring, L"RP")) return L"Release Preview";
+    if (!wcscmp(ring, L"RP")) return L"Retail/Release Preview";      // whichever has the newer build
     return ring;
 }
 
@@ -292,6 +292,53 @@ static BOOL updTitleWanted(const wchar_t* t) {
 
 enum { UPD_FOUND, UPD_UPTODATE, UPD_FAILED };
 
+// The newest Retail or Release Preview build of a Windows version (26300) in UUP dump's list, if it's newer than
+// `above` (or the same, with orSame). Asking a channel isn't enough: a Retail build sent out between two Release
+// Preview ones (26300.10253 after 26300.10251, December 2026) was in the list, but offered on neither channel.
+// The list also has Insider builds under the same titles, so each entry's channel is read before it's taken.
+typedef struct { wchar_t uuid[48], title[200], build[32], ring[24]; } UpdPublic;
+static BOOL updNewestPublic(unsigned long major, const wchar_t* arch, const wchar_t* above, BOOL orSame, UpdPublic* out) {
+    enum { MAX_BUILDS = 32, MAX_ASKED = 4 };
+    UpdPublic* c = (UpdPublic*)calloc(MAX_BUILDS, sizeof(UpdPublic));
+    if (!c) return FALSE;
+    int n = 0;
+    wchar_t q[128], err[320]; char* b = NULL;
+    JIter it; const char* k; const char* v;
+    swprintf(q, 128, L"listid.php?search=%lu.&sortByDate=1", major);
+    const char* r = dlApi(q, &b, err, 320);
+    if (r && jOpen(jGet(r, "builds"), &it)) {
+        while (jNext(&it, &k, &v)) {
+            wchar_t a[16]; UpdPublic e; memset(&e, 0, sizeof(e));
+            jText(jGet(v, "arch"), a, 16);
+            jText(jGet(v, "title"), e.title, 200);
+            jText(jGet(v, "build"), e.build, 32);
+            jText(jGet(v, "uuid"), e.uuid, 48);
+            if (_wcsicmp(a, arch) || !StrStrIW(e.title, L"Windows 1") || !updTitleWanted(e.title)) continue;
+            if (!updOnly(e.build, L".") || !updOnly(e.uuid, L"-") || wcstoul(e.build, NULL, 10) != major) continue;
+            if (above[0] && updCmpBuild(e.build, above) < (orSame ? 0 : 1)) continue;
+            int i = 0;
+            while (i < n && wcscmp(c[i].build, e.build)) i++;
+            if (i < n) {        // listed twice: the full entry ("..., version 26H2") also has the .NET update
+                if (!StrStrIW(c[i].title, L", version ") && StrStrIW(e.title, L", version ")) c[i] = e;
+            } else if (n < MAX_BUILDS) c[n++] = e;
+        }
+    }
+    free(b);
+    for (int i = 0; i < n; i++) for (int j = i + 1; j < n; j++)
+        if (updCmpBuild(c[j].build, c[i].build) > 0) { UpdPublic t = c[i]; c[i] = c[j]; c[j] = t; }
+    BOOL found = FALSE;
+    for (int i = 0; i < n && i < MAX_ASKED && !found; i++) {
+        pauseMs(1500);                    // UUP dump refuses requests that come too close together
+        swprintf(q, 128, L"listlangs.php?id=%s", c[i].uuid);
+        r = dlApi(q, &b, err, 320);
+        if (r) jText(jGet(jGet(r, "updateInfo"), "ring"), c[i].ring, 24);
+        free(b); b = NULL;
+        if (!_wcsicmp(c[i].ring, L"RETAIL") || !_wcsicmp(c[i].ring, L"RP")) { *out = c[i]; found = TRUE; }
+    }
+    free(c);
+    return found;
+}
+
 // Asks UUP dump what this PC's channel offers its build, then for that update's files. For the cumulative update
 // it keeps the .msu with the highest KB number; others beside it, such as a checkpoint update, are older. For
 // .NET it keeps the NDP file with the highest KB number, such as Windows11.0-KB5127694-x64-NDP481.cab.
@@ -319,6 +366,11 @@ static DWORD WINAPI updLookProc(LPVOID arg) {
             }
         }
         free(b); b = NULL;
+        UpdPublic p;
+        pauseMs(1500);
+        if (!wcscmp(pc->ring, L"RP") && updNewestPublic(wcstoul(pc->build, NULL, 10), pc->arch, f.found, FALSE, &p)) {
+            wcscpy(f.found, p.build); wcscpy(f.title, p.title); wcscpy(uuid, p.uuid);
+        }
         if (!uuid[0]) {
             result = UPD_UPTODATE;
             swprintf(err, 400, L"UUP dump lists no %s update for build %s right now.", updRingName(pc->ring), pc->build);

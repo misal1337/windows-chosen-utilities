@@ -1833,13 +1833,15 @@ static int  g_dlAppN = 0;
 static int  g_dlAppsState = 0;                    // 0 reading, 1 read, 2 the build has none, 3 couldn't be read
 static wchar_t g_dlAppsErr[320] = L"";
 
-static wchar_t g_dlExample[32] = L"";             // the newest Release Preview build, once looked up
+static wchar_t g_dlExample[32] = L"";             // the newest Retail or Release Preview build, once looked up
+static BOOL g_dlExampleRetail = FALSE;
 static int  g_dlExampleState = 0;                 // 0 not asked yet, 1 asking, 2 asked
 
 enum { DLR_FOUND, DLR_DETAILS, DLR_APPS, DLR_EXAMPLE };
 typedef struct {
     int kind, index, state;
     DlBuild build;
+    BOOL retail;
     DlBuild matches[DL_MAX_MATCHES + 1];
     wchar_t err[320];
     DlEdition ed[DL_MAX_EDITIONS]; int edN;
@@ -1850,8 +1852,8 @@ typedef struct {
 
 static void dlPost(DlResult* r) { if (!PostMessageW(g_hwnd, WM_APP_DLRESULT, 0, (LPARAM)r)) free(r); }
 
-// The newest Release Preview build, shown as the example in the Find box. Which Windows versions exist comes from
-// UUP dump's list ("Windows 11, version 26H2 (26300.10075)"); the channel is asked about the newest first.
+// The newest Retail or Release Preview build, shown as the example in the Find box. Which Windows versions exist comes from
+// UUP dump's list ("Windows 11, version 26H2 (26300.10075)"); Release Preview is asked about the newest first, then the list for a newer one.
 static DWORD WINAPI dlExampleProc(LPVOID arg) {
     (void)arg;
     DlResult* out = (DlResult*)calloc(1, sizeof(DlResult));
@@ -1892,11 +1894,17 @@ static DWORD WINAPI dlExampleProc(LPVOID arg) {
                 wchar_t title[200], found[32];
                 jText(jGet(v, "updateTitle"), title, 200);
                 jText(jGet(v, "foundBuild"), found, 32);
-                if (StrStrIW(title, L".NET") || !dlValidBuildText(found) || wcstoul(found, NULL, 10) != vers[i].major) continue;
+                if (!updTitleWanted(title) || !dlValidBuildText(found) || wcstoul(found, NULL, 10) != vers[i].major) continue;
                 if (!out->build.build[0] || updCmpBuild(found, out->build.build) > 0) wcscpy(out->build.build, found);
             }
         }
         free(b);
+        UpdPublic p;
+        pauseMs(1500);
+        if (updNewestPublic(vers[i].major, L"amd64", out->build.build, TRUE, &p)) {
+            wcscpy(out->build.build, p.build);
+            out->retail = !_wcsicmp(p.ring, L"RETAIL");
+        }
     }
     dlPost(out);
     return 0;
@@ -2015,6 +2023,7 @@ static void dlOnResult(DlResult* r) {
         break;
     case DLR_EXAMPLE:
         g_dlExampleState = 2;
+        g_dlExampleRetail = r->retail;
         lstrcpynW(g_dlExample, r->build.build, 32);      // empty when it couldn't be looked up
         break;
     case DLR_DETAILS:
@@ -2437,11 +2446,11 @@ static void drawDownload(int cL, int cR) {
     dlWantExample();
     wchar_t hint[80] = L"Build number";                  // the example appears when the lookup is done
     if (g_dlExampleState == 2) {
-        // the longest wording that fits the box in the language shown, so "(latest Release Preview)" isn't cut off
+        // the longest wording that fits the box in the language shown, so "(latest Retail)" isn't cut off
         static const wchar_t* FORMS[] = { L"Build number, for example %s%s", L"Build No., e.g. %s%s", L"e.g. %s%s", L"e.g. %s" };
         int room = (fr.right - fr.left) - dp(20);
         for (int i = 0; i < 4; i++) {
-            swprintf(hint, 80, FORMS[i], dlExample(), g_dlExample[0] ? L" (latest Release Preview)" : L"");
+            swprintf(hint, 80, FORMS[i], dlExample(), !g_dlExample[0] ? L"" : g_dlExampleRetail ? L" (latest Retail)" : L" (latest Release Preview)");
             if (textWidth(g_fSmall, hint) <= room) break;
         }
     }
